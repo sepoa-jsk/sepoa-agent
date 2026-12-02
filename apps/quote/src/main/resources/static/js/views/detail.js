@@ -1,7 +1,7 @@
 import { api } from '../api.js';
 import { store } from '../app.js';
 import { h, won, fmtDate, toast, loading, clear } from '../ui.js';
-import { copyQuote, viewQuote, deleteQuote } from './quote/quote-actions.js';
+import { copyQuote, viewQuote, deleteQuote, downloadSealDoc } from './quote/quote-actions.js';
 
 // 구 견적(섹션형) 상세 — 블록형 견적의 상세는 견적 작성 화면을 읽기 전용으로 연다(wizard/index.js readOnly).
 // 2026-10-29 다시 만듦. L2 읽기 전용 변형.
@@ -34,11 +34,14 @@ export async function renderDetail(root, id) {
 
   // ── 우상단 액션 ──
   const btn = (label, onclick, attrs = {}) => h('button', { class: 'ss-btn ss-btn--save', onclick, ...attrs }, label);
+  // 날인문서 — 인장시스템에 결재요청을 보낸 견적만 보인다. 날인이 끝나야 누를 수 있다(2026-12-02)
+  const sealBtn = btn('날인문서', () => downloadSealDoc(quote, sealBtn), { style: 'display:none' });
   root.appendChild(h('div', { class: 'ss-formhead' }, h('div', { class: 'ss-actions' },
     btn('목록', () => { location.hash = '#/quotes'; }),
     btn('수정', () => { location.hash = `#/quotes/${id}/edit`; }),
     btn('복사', onCopy, isBlock ? {} : { disabled: true, title: '구 견적(섹션형)은 복사할 수 없습니다' }),
     btn('견적서 보기', onView, isBlock ? {} : { disabled: true, title: '구 견적(섹션형)은 지원하지 않습니다' }),
+    sealBtn,
     h('button', { class: 'ss-btn ss-btn--delete', onclick: onDelete }, '삭제'))));
 
   // ── 섹션 폼 ──
@@ -97,6 +100,24 @@ export async function renderDetail(root, id) {
       field('부가세 (10%)', ro(won(quote.vat_amount), true)),
       field('합계금액', ro(won(quote.total_amount), true))));
   }
+
+  // 인장시스템 결재 — 날인요청 상세조회(명세 ver1.4, 2026-12-02). 결재요청을 보낸 견적만 칸이 생긴다
+  const sealSlot = h('div', { style: 'display:none' });
+  form.appendChild(sealSlot);
+  api.sealInfo(id).then((s) => {
+    if (!s || !s.no || !sealSlot.isConnected) return;
+    sealSlot.replaceWith(section('인장시스템 결재',
+      field('날인신청번호', ro(s.no)),
+      field('결재상태', ro(s.name || s.status || '')),
+      field('신청자', ro(s.requester || '')),
+      field('날인용도', ro(s.use || '')),
+      field('신청구분', ro(s.applyType || '')),
+      field('전자/실물', ro(s.medium || '')),
+      field('신청명', ro(s.subject || ''), 'ss-field--w2')));
+    sealBtn.style.display = '';
+    sealBtn.disabled = !s.downloadable;
+    sealBtn.title = s.downloadable ? '' : '날인이 완료된 문서만 받을 수 있습니다';
+  }).catch(() => { /* 칸 없이 */ });
 
   const conds = (Array.isArray(quote.conditions) ? quote.conditions : []).map((c) => (typeof c === 'string' ? c : c.text)).filter(Boolean);
   form.appendChild(h('fieldset', { class: 'ss-section' }, h('legend', {}, '견적조건'),

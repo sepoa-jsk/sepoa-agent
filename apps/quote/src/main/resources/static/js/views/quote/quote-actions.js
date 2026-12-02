@@ -105,6 +105,32 @@ export async function downloadQuote(quote, kind, btn) {
   }
 }
 
+// 날인 완료 문서 내려받기 — 인장시스템 파일다운로드(명세 ver1.4, 2026-12-02). 날인이 끝난 문서만 받을 수 있다
+export async function downloadSealDoc(quote, btn) {
+  const old = btn ? btn.textContent : '';
+  if (btn) { btn.disabled = true; btn.textContent = '받는 중…'; }
+  try {
+    const res = await fetch(api.sealDownloadUrl(quote.id), { credentials: 'same-origin' });
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      throw new Error(data.message || `날인 문서 내려받기 실패 (${res.status})`);
+    }
+    const cd = res.headers.get('content-disposition') || '';
+    const m = cd.match(/filename\*=UTF-8''([^;]+)/);
+    const name = m ? decodeURIComponent(m[1]) : `${quote.quote_no}_날인완료.pdf`;
+    const blob = await res.blob();
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  } catch (err) {
+    toast(err.message, 'err');
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = old; }
+  }
+}
+
 // 인장시스템 신청 화면 창 — 미리 열어 둔 창이 있으면 거기에, 없으면 새로 연다
 export function openSealWindow() {
   const win = window.open('', 'sepoa-seal', 'width=1280,height=860');

@@ -15,6 +15,7 @@ import java.util.UUID;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -310,34 +311,137 @@ public class SealController {
         Map<String, Object> out = new LinkedHashMap<>();
         String no = savedColumn(id, "seal_no");
         if (no == null) return out;
-        String code = savedColumn(id, "seal_status");
+        JsonNode doc = fetchDetail(id, no);
+        String code = doc != null ? doc.path("SM_STATUS").asText("") : savedColumn(id, "seal_status");
+        out.put("no", no);
+        out.put("status", code);
+        out.put("name", code == null ? null : SEAL_STATUS.getOrDefault(code, code));
+        return out;
+    }
+
+    // 날인요청 상세조회(doDetail, 명세 ver1.4 '날인요청 상세조회', 2026-12-02 사용자 요청) — 견적 상세 화면의 인장시스템 결재 칸.
+    //   인장시스템에 닿지 않으면 저장해 둔 번호 · 상태만 돌려준다(live = false)
+    static final Map<String, String> APPLY_NAME = Map.of("U", "사용인감날인신청", "C", "법인인감날인신청");
+    static final Map<String, String> RE_NAME = Map.of("ELEC", "전자", "REAL", "실물");
+
+    @GetMapping("/info")
+    public Map<String, Object> info(@PathVariable long id) {
+        Map<String, Object> out = new LinkedHashMap<>();
+        String no = savedColumn(id, "seal_no");
+        if (no == null) return out;
+        JsonNode doc = fetchDetail(id, no);
+        String code = doc != null ? doc.path("SM_STATUS").asText("") : savedColumn(id, "seal_status");
+        out.put("no", no);
+        out.put("status", code);
+        out.put("name", code == null ? null : SEAL_STATUS.getOrDefault(code, code));
+        out.put("live", doc != null);
+        if (doc != null) {
+            out.put("subject", doc.path("SUBJECT").asText(""));
+            out.put("requester", doc.path("REQUEST_USER_NAME").asText(""));
+            out.put("requesterId", doc.path("REQUEST_USER_ID").asText(""));
+            String apply = doc.path("APPLY_TYPE").asText("");
+            out.put("applyType", APPLY_NAME.getOrDefault(apply, apply));
+            String re = doc.path("RE_FLAG").asText("");
+            out.put("medium", RE_NAME.getOrDefault(re, re));
+            out.put("use", doc.path("USE_SUBJECT").asText(""));
+            out.put("attachNo", doc.path("ATTACH_NUMBER").asText(""));
+        }
+        out.put("downloadable", "C".equals(code)); // 명세: 날인이 완료된 문서만 내려받을 수 있다
+        return out;
+    }
+
+    // 날인 완료 문서 내려받기(doDownload, 명세 ver1.4 '파일다운로드', 2026-12-02 사용자 요청).
+    //   성공은 파일 그대로(1개 pdf · 2개 이상 zip), 실패는 JSON {flag:false, message}
+    @GetMapping("/download")
+    public ResponseEntity<byte[]> download(@PathVariable long id) {
+        String no = savedColumn(id, "seal_no");
+        if (no == null) throw new ApiException(HttpStatus.NOT_FOUND, "SEAL_NONE", "결재요청을 보낸 기록이 없습니다.");
+        String dlUrl = url.replaceFirst("/doCreate$", "/doDownload") + "?smNumber=" + java.net.URLEncoder.encode(no, StandardCharsets.UTF_8);
+        HttpResponse<byte[]> r;
+        try {
+            r = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build().send(
+                    HttpRequest.newBuilder(URI.create(dlUrl)).timeout(Duration.ofSeconds(60)).GET().build(),
+                    HttpResponse.BodyHandlers.ofByteArray());
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new ApiException(HttpStatus.BAD_GATEWAY, "SEAL_CONNECT", "인장시스템에 연결하지 못했습니다.");
+        } catch (Exception e) {
+            log.warn("seal download failed quote={} no={}: {}", id, no, e.toString());
+            throw new ApiException(HttpStatus.BAD_GATEWAY, "SEAL_CONNECT", e instanceof java.net.http.HttpTimeoutException
+                    ? "인장시스템이 응답하지 않습니다." : "인장시스템에 연결하지 못했습니다.");
+        }
+        byte[] body = r.body() == null ? new byte[0] : r.body();
+        String type = r.headers().firstValue("Content-Type").orElse("");
+        boolean isJson = type.contains("json") || (body.length > 0 && body[0] == '{');
+        log.info("seal download quote={} no={} http={} type={} bytes={}", id, no, r.statusCode(), type, body.length);
+        if (r.statusCode() / 100 != 2 || isJson || body.length == 0) {
+            String msg = "";
+            try {
+                msg = json.readTree(new String(body, StandardCharsets.UTF_8)).path("message").asText("");
+            } catch (Exception e) {
+                // 메시지 없는 실패
+            }
+            // 개발 서버는 날인이 끝나지 않은 문서에 빈 응답(200, 0바이트)을 준다(2026-12-02 SM261202000003 로 확인)
+            if (msg.isBlank() && body.length == 0) msg = "날인이 완료된 문서만 받을 수 있습니다";
+            throw new ApiException(HttpStatus.CONFLICT, "SEAL_DOWNLOAD", "날인 문서를 받지 못했습니다" + (msg.isBlank() ? "." : ": " + msg));
+        }
+        boolean zip = body.length > 1 && body[0] == 'P' && body[1] == 'K';
+        String ext = zip ? "zip" : "pdf";
+        String name = fileName(r.headers().firstValue("Content-Disposition").orElse(""));
+        if (name.isBlank()) {
+            Map<String, Object> q = loader.load(id);
+            String qno = q == null ? no : String.valueOf(q.get("quote_no"));
+            name = qno + "_날인완료." + ext;
+        }
+        String encoded = java.net.URLEncoder.encode(name, StandardCharsets.UTF_8).replace("+", "%20");
+        String ascii = no.replaceAll("[^A-Za-z0-9_.-]", "") + "." + ext;
+        return ResponseEntity.ok()
+                .header("Content-Type", zip ? "application/zip" : "application/pdf")
+                .header("Content-Disposition", "attachment; filename=\"" + ascii + "\"; filename*=UTF-8''" + encoded)
+                .body(body);
+    }
+
+    // 인장시스템이 준 파일 이름(Content-Disposition) — filename*=UTF-8'' 이 있으면 그것, 없으면 filename="…"
+    static String fileName(String cd) {
+        var m = java.util.regex.Pattern.compile("filename\\*=(?:UTF-8|utf-8)''([^;]+)").matcher(cd);
+        if (m.find()) return java.net.URLDecoder.decode(m.group(1).trim(), StandardCharsets.UTF_8);
+        m = java.util.regex.Pattern.compile("filename=\"?([^\";]+)\"?").matcher(cd);
+        if (m.find()) {
+            String raw = m.group(1).trim();
+            // 서버가 UTF-8 이름을 그대로 실어 보내면 ISO-8859-1 로 읽혀 깨진다 — 되돌린다
+            String fixed = new String(raw.getBytes(StandardCharsets.ISO_8859_1), StandardCharsets.UTF_8);
+            return fixed.contains("�") ? raw : java.net.URLDecoder.decode(fixed.replace("+", "%2B"), StandardCharsets.UTF_8);
+        }
+        return "";
+    }
+
+    // 상세조회 한 건 — result[0](ver1.4) · result.document(예전). 상태가 바뀌었으면 seal_status(V24)에 남긴다. 못 읽으면 null
+    private JsonNode fetchDetail(long id, String no) {
         String detailUrl = url.replaceFirst("/doCreate$", "/doDetail") + "?smNumber=" + java.net.URLEncoder.encode(no, StandardCharsets.UTF_8);
         try {
             HttpResponse<String> r = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build().send(
                     HttpRequest.newBuilder(URI.create(detailUrl)).timeout(Duration.ofSeconds(10)).header("Accept", "application/json").GET().build(),
                     HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
             JsonNode node = json.readTree(r.body() == null ? "" : r.body());
-            JsonNode res = node.path("result"); // ver1.4 — result 가 배열 [{… SM_STATUS …}]. 예전은 result.document
-            String now = (res.isArray() ? res.path(0) : res.path("document")).path("SM_STATUS").asText("");
-            if (r.statusCode() / 100 == 2 && "true".equalsIgnoreCase(node.path("flag").asText()) && !now.isBlank()) {
-                if (!now.equals(code)) {
-                    try {
-                        jdbc.update("UPDATE sq_quotes SET seal_status = ? WHERE id = ?", now, id);
-                    } catch (Exception e) {
-                        log.warn("seal status not saved quote={} (V24 칸 확인): {}", id, e.getMessage());
-                    }
-                }
-                code = now;
-            } else {
-                log.warn("seal status quote={} no={} http={} body={}", id, no, r.statusCode(), r.body() == null ? "" : r.body().substring(0, Math.min(300, r.body().length())));
+            JsonNode res = node.path("result");
+            JsonNode doc = res.isArray() ? res.path(0) : res.path("document");
+            String now = doc.path("SM_STATUS").asText("");
+            if (r.statusCode() / 100 != 2 || !"true".equalsIgnoreCase(node.path("flag").asText()) || now.isBlank()) {
+                log.warn("seal detail quote={} no={} http={} body={}", id, no, r.statusCode(), r.body() == null ? "" : r.body().substring(0, Math.min(300, r.body().length())));
+                return null;
             }
+            if (!now.equals(savedColumn(id, "seal_status"))) {
+                try {
+                    jdbc.update("UPDATE sq_quotes SET seal_status = ? WHERE id = ?", now, id);
+                } catch (Exception e) {
+                    log.warn("seal status not saved quote={} (V24 칸 확인): {}", id, e.getMessage());
+                }
+            }
+            return doc;
         } catch (Exception e) {
-            log.warn("seal status failed quote={} no={}: {}", id, no, e.toString());
+            log.warn("seal detail failed quote={} no={}: {}", id, no, e.toString());
+            return null;
         }
-        out.put("no", no);
-        out.put("status", code);
-        out.put("name", code == null ? null : SEAL_STATUS.getOrDefault(code, code));
-        return out;
     }
 
     private String savedColumn(long id, String col) {

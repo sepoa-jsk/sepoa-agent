@@ -101,6 +101,8 @@ export const api = {
   sealDetail: (id) => req('GET', `/api/quotes/${id}/seal/detail`), // 저장한 상세설명(HTML) → { detail }
   saveSealDetail: (id, body) => req('PUT', `/api/quotes/${id}/seal/detail`, body), // { detail, sealKind, docSeal, medium, cost }
   sealStatus: (id) => req('GET', `/api/quotes/${id}/seal/status`), // 인장시스템 결재상태 → { no, status, name }
+  sealInfo: (id) => req('GET', `/api/quotes/${id}/seal/info`), // 인장시스템 날인요청 상세조회 → { no, status, name, subject, requester, use, applyType, medium, downloadable }
+  sealDownloadUrl: (id) => `${BASE}/api/quotes/${id}/seal/download`, // 날인 완료 문서(pdf · zip)
   excelUrl: (id) => `${BASE}/api/quotes/${id}/excel`,
   pdfUrl: (id) => `${BASE}/api/quotes/${id}/pdf`,
 
