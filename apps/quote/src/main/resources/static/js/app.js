@@ -241,7 +241,7 @@ async function afterLogin() {
   await store.getMaster();
   if (!location.hash || location.hash === '#/') location.hash = '#/quotes';
   else router();
-  toast(`${store.user.name || store.user.email}님 환영합니다.`, 'ok');
+  // 환영 알림은 뺐다 — 알림이 가운데 경고창이 되어 새로고침마다 [확인]을 눌러야 했다(2026-11-18)
 }
 
 window.addEventListener('hashchange', router);

@@ -27,6 +27,14 @@ function negoRates() {
 }
 // 블록 → 네고율 구분: 솔루션 견적은 MODULE, 시스템 구축 견적(개발인건비)은 LABOR
 const NEGO_TARGET = { SOLUTION: 'MODULE', LABOR: 'LABOR' };
+// 견적의 기업구분 · 상주 여부에 맞는 적용율 한 줄. 솔루션 전용(솔루션 칸)이 있으면 그것을, 없으면 공통을 쓴다.
+//   상주 구분 'ALL' 은 상주 여부와 관계없이 맞는다(2026-12-02 경비관리 온프레미스)
+function negoPick(rates, st, target) {
+  const cc = st.basic && st.basic.company_class;
+  const onsite = (st.basic && st.basic.onsite) || 'ONSITE';
+  const ok = (x) => x.target === target && x.company_key === cc && (x.onsite_key === onsite || x.onsite_key === 'ALL');
+  return rates.find((x) => ok(x) && x.solution === st.type.solution) || rates.find((x) => ok(x) && !x.solution);
+}
 // 고정가 품목(공동인증 · PKI 툴킷 등 3rd party) — 할인율을 받지 않는다(2026-11-07 사용자 요청).
 //   기준단가 = 마스터 > 3rd party 정가(list_price), 제안단가 = 같은 표의 제안가(base_price). 품목의 thirdparty_code 로 잇는다
 let fixedPrices = {}; // item_code → { base, proposed }
@@ -73,6 +81,27 @@ export const MD_PER_MM = 20; // 운영유지보수 1 M/M = 20일(2026-11-04 사�
 export const isMaintSol = (it) => /_ONP_MAINT_SOL$/.test(String(it.item_code || ''));
 export const isMaintOps = (it) => /_ONP_MAINT_OPS$/.test(String(it.item_code || ''));
 export const MAINT_TITLE = '유지보수(1년 무상하자 이후 진행)';
+// 요율 품목(2026-12-02 경비관리 온프레미스) — 회사추가(동일 25% · 별도 50%) · 이중화·품질서버(25%).
+//   가격정책에는 단위 '%' · 기준단가 = 요율로 등록. 견적에서는 솔루션 블록의 다른 행 합계 × 요율이 단가, 수량 = 회사 수
+export const isPctItem = (it) => /_ONP_(ADD_SAME|ADD_SEP|HA)$/.test(String(it.item_code || ''));
+// AI Platform — 기업구분별 고정가(기준단가 적용율 'AI')
+export const isAiItem = (it) => /_ONP_AI$/.test(String(it.item_code || ''));
+function applyPctItems(state) {
+  for (const b of state.blocks || []) {
+    if (b.block_code !== 'SOLUTION') continue;
+    const rows = b.items || [];
+    if (!rows.some(isPctItem)) continue;
+    let baseSum = 0, propSum = 0;
+    for (const it of rows) if (!isPctItem(it)) { baseSum += num(it.base_price) * num(it.qty); propSum += num(it.proposed_price) * num(it.qty); }
+    for (const it of rows) {
+      if (!isPctItem(it)) continue;
+      if (it.pct_rate == null) it.pct_rate = num(it.base_price); // 처음 넣은 행 — 기준단가 자리의 요율
+      if (it.unit === '%') it.unit = /_HA$/.test(it.item_code) ? '식' : '개사';
+      it.base_price = Math.round((baseSum * num(it.pct_rate)) / 100);
+      it.proposed_price = Math.round((propSum * num(it.pct_rate)) / 100);
+    }
+  }
+}
 // 구축형태별로 '+ 블록 추가'에 보일 블록(2026-11-04 사용자 승인 — 템플릿들이 쓰는 블록 기준)
 const BLOCKS_BY_DEP = {
   ONPREM_LUMP: ['SOLUTION', 'LABOR', 'DATASVC', 'MAINT'],
@@ -86,6 +115,7 @@ export function recalcBlocks(state) {
   // 유지보수 견적(2026-11-07) — 솔루션유지보수의 기준은 이 견적의 솔루션 견적이 아니라 기본정보의 유지보수 기준:
   //   구축 견적 · 직접 입력 → 솔루션 공급가 × 요율 ÷ 12 / 전년도 금액 → 전년도 금액(연) × (1 + 인상률) ÷ 12
   const mb = state.type && state.type.quote_type === 'MAINT' ? state.basic || {} : null;
+  applyPctItems(state); // 회사추가 · 이중화 — 유지보수 기준(솔루션 합계)보다 먼저
   const solSum = mb ? num(mb.maint_supply) : (state.blocks || []).filter((b) => b.block_code === 'SOLUTION').flatMap((b) => b.items || [])
     .reduce((a, it) => a + Math.round(num(it.proposed_price) * num(it.qty)), 0);
   for (const b of state.blocks) for (const it of b.items || []) {
@@ -173,8 +203,10 @@ function mapItems(b) {
     item_code: it.item_code || null, category: it.category || null, name: it.name,
     spec: [it.spec, bandLine(it)].filter(Boolean).join('\n') || null, qty: num(it.qty), unit: it.unit || null,
     base_price: it.base_price, proposed_price: num(it.proposed_price), amount: it.amount,
-    note: it.band && it.band_qty != null && it.band_qty !== '' ? `BAND:${it.band}:${num(it.band_qty)}`
-      : isMaintSol(it) && it.maint_rate != null ? `MAINT_RATE:${num(it.maint_rate)}` : null, // 견적에서 고친 유지보수 요율(2026-11-04)
+    note: it.band && it.band_qty != null && it.band_qty !== ''
+      ? `BAND:${it.band}:${num(it.band_qty)}${it.band_alt && it.band_alt.qty != null ? `|ALT:${it.band_alt.band}:${num(it.band_alt.qty)}` : ''}`
+      : isMaintSol(it) && it.maint_rate != null ? `MAINT_RATE:${num(it.maint_rate)}` // 견적에서 고친 유지보수 요율(2026-11-04)
+      : isPctItem(it) && it.pct_rate != null ? `PCT_RATE:${num(it.pct_rate)}` : null, // 회사추가 · 이중화 요율(2026-12-02)
   }));
 }
 
@@ -222,7 +254,7 @@ async function loadBands(solution) {
 
 // 견적용도 자동 문구(2026-11-02 사용자 요청) — 고객명 + 솔루션 + '구축 견적' + (구축형태: SaaS · 온프레미스 · Private Cloud).
 // 구축형태를 아직 안 골랐으면 괄호는 뺀다
-const PURPOSE_DEP = { SAAS: 'SaaS', ONPREM: '온프레미스', ONPREM_LUMP: '온프레미스', ONPREM_INSTALL: '온프레미스', PCLOUD: 'Private Cloud' };
+const PURPOSE_DEP = { SAAS: '퍼블릭 클라우드', ONPREM: '온프레미스', ONPREM_LUMP: '온프레미스', ONPREM_INSTALL: '온프레미스', PCLOUD: '프라이빗 클라우드' };
 export async function autoPurpose(state) {
   const sol = state.type && state.type.solution;
   const dep = state.type && PURPOSE_DEP[state.type.deployment];
@@ -351,7 +383,11 @@ function syncService(state, code, catalog) {
 export function bandOf(variants, key, n) {
   const v = (variants || []).find((x) => bandKindOf(x) === key && n >= num(x.min_qty) && (x.max_qty == null || n <= num(x.max_qty))) || null;
   // 추가 1단위당 금액(V20 step_price) — 끝 없는 구간에서 시작 수를 넘는 만큼 더한 금액을 구간 금액으로 돌려준다(2026-11-04)
-  return v && num(v.step_price) > 0 ? { ...v, price: num(v.price) + num(v.step_price) * (n - num(v.min_qty)) } : v;
+  //   단위 수(V29 step_unit, 예 20명)가 있으면 그 단위마다 한 번 — 301명 이상 · 20명 단위: 301~320명 그대로, 321~340명 +1번(서버 QuoteCalcController.stepUnits 와 같다)
+  if (!v || !(num(v.step_price) > 0)) return v;
+  const unit = num(v.step_unit);
+  const times = unit > 1 ? Math.max(0, Math.ceil((n - num(v.min_qty) + 1) / unit) - 1) : n - num(v.min_qty);
+  return { ...v, price: num(v.price) + num(v.step_price) * times };
 }
 
 // 개발인건비 행을 역할 순서로 — 역할이 처음 나온 자리 순서(템플릿 순서)대로 묶고, 같은 역할 안에서는 입력 순서를 둔다.
@@ -468,10 +504,22 @@ function dcPayload(dc) {
 // 품목에서 정한다(가격정책 화면의 예전 항목 → 분류와 같은 규칙): 옵션(옵션모듈) → 옵션,
 // 셋업 · Poa-BiA · 인프라 · 연계 · 유지보수 · 커스터마이징 → 부가, 나머지(서비스 이용료) → 기본
 // 결제 방안 기본 문구(서버 QuoteHtml.payPlanRows 와 같은 문구) — 견적 작성 결제 방안 · 템플릿 화면 결제 방안 탭이 같이 쓴다
-export function payPlanDefault(one, mon, ratio) {
+export function payPlanDefault(one, mon, ratio, dep) {
   const r = ratio > 0 && ratio <= 100 ? Number(ratio) : 50;
   const first = Math.round(one * r / 100);
   const rows = [];
+  // 퍼블릭 클라우드(2026-11-20 사용자 양식) — 도입비용 · 월 사용료. 서버 QuoteHtml.publicPayRows 와 같은 문구
+  if (dep === 'SAAS') {
+    if (one === 0) rows.push(['도입비용', '-', '무상', '-']);
+    else if (r >= 100) rows.push(['도입비용', '계약체결 후 100%', `${won(one)}원`, '계약체결 후 7일 이내 세금계산서 발행']);
+    else {
+      rows.push(['도입비용', `계약체결 후 ${r}%\n구축완료 후 ${100 - r}%`,
+        `${won(one)}원\n  계약체결 후 ${r}% : ${won(first)}원\n  운영 개시 후 ${100 - r}% : ${won(one - first)}원`,
+        '\n계약체결 후 7일 이내 세금계산서 발행\n서비스 개시 후 7일 이내 세금계산서 발행']);
+    }
+    rows.push(['월 사용료', '매월 말', `${won(mon)}원/매월`, '서비스 개시일부터 매월 세금계산서 발행']);
+    return rows;
+  }
   if (one === 0) rows.push(['서비스\n셋업비용', '1. 무상제공', '1. 셋업비용 : 무상제공', '-']);
   else if (r >= 100) {
     rows.push(['서비스\n셋업비용', '1. 일시불\n  -. 계약체결 후 100%', `1. 일시불 비용 : ₩${won(one)}원`,
@@ -853,6 +901,8 @@ export async function renderStep3(root, state, wiz) {
   const itemCols = (rows) => (rows.some((r) => bands[r.item_code])
     ? [...ITEM_COLS.slice(0, 4), BAND_COL, ...ITEM_COLS.slice(4)] : ITEM_COLS);
 
+  // 다른 행 값으로 금액이 정해지는 행(회사추가 · 이중화 · 솔루션유지보수) — 다른 칸을 고치면 이 행의 단가 · 금액 칸도 바로 다시 그린다(2026-12-02)
+  const derivedRows = new Map();
   function rowEl(b, r, isLabor, picked, hasBand, del) {
     // 수량 0 이거나 단가를 아직 안 넣은 행(템플릿에 없는 금액 — 서비스 이용료 인원·건수 입력 전 등)은 금액 칸을 비운다
     const amtText = () => (!isLabor && (num(r.qty) === 0 || r.proposed_price == null || r.proposed_price === '') ? '-' : won(r.amount || 0));
@@ -869,6 +919,7 @@ export async function renderStep3(root, state, wiz) {
       if (reqRow) markReq();
       const sub = document.getElementById('sub-' + b.block_code);
       if (sub) sub.textContent = won(b._sub || 0);
+      for (const [row, redraw] of derivedRows) if (row !== r) redraw();
       wiz.patch({}); syncTotals(c); preview.schedule(wiz);
     };
     const td = (el) => h('td', { class: 'ss-cell--input' }, el);
@@ -965,8 +1016,16 @@ export async function renderStep3(root, state, wiz) {
       el.title = miss ? (svcFee ? '서비스 이용료는 필수 입력입니다' : '수량이 있으면 제안단가는 필수 입력입니다') : '';
     };
     if (!variants) {
+      const baseTd = money('base_price');
       trEl = h('tr', { class: isZero() ? 'qz-zero' : null }, sel, category(), moduleTd, td(spec), ...(hasBand ? [h('td', {})] : []), numIn('qty'), txt('unit', '', 'center'),
-        money('base_price'), proposed, amtCell, trashTd(del));
+        baseTd, proposed, amtCell, trashTd(del));
+      if (isPctItem(r) || isMaintSol(r)) derivedRows.set(r, () => {
+        baseTd.replaceChildren(money('base_price').firstChild);
+        proposed.replaceChildren(money('proposed_price', 'background:var(--primary-weak);color:var(--primary);font-weight:600').firstChild);
+        amtCell.textContent = amtText();
+        const sub = document.getElementById('sub-' + b.block_code);
+        if (sub) sub.textContent = won(b._sub || 0);
+      });
       markReq();
       return trEl;
     }
@@ -1139,7 +1198,14 @@ export async function renderStep3(root, state, wiz) {
         const used = new Set((s0.blocks || []).flatMap((x) => x.items || []).map((r) => r.item_code).filter(Boolean));
         const list = await pickItems({ solution: (s0.applied && s0.applied.solution) || s0.type.solution, deployment: ITEM_DEP[s0.type.deployment] || '', exclude: used });
         if (!list.length) return;
-        list.forEach((i) => rows.push(s0.type.deployment === 'SAAS' ? withPolicyGroup(itemRow(i)) : itemRow(i)));
+        const added = list.map((i) => (s0.type.deployment === 'SAAS' ? withPolicyGroup(itemRow(i)) : itemRow(i)));
+        // 온프레미스 — 블록 할인율이 있으면 새 행에도, AI Platform 은 기업구분별 AI 적용율로(2026-12-02)
+        if (isOnprem()) {
+          if (b.dc_rate != null) for (const r of added) if (num(r.base_price) > 0 && !fixedOf(r)) r.proposed_price = Math.round(num(r.base_price) * (1 - num(b.dc_rate) / 100));
+          const ai = b.block_code === 'SOLUTION' && added.some(isAiItem) ? negoPick(await negoRates(), s0, 'AI') : null;
+          if (ai) for (const r of added) if (isAiItem(r) && num(r.base_price) > 0) r.proposed_price = Math.round(num(r.base_price) * Number(ai.rate));
+        }
+        rows.push(...added);
         toast(`${list.length}개 품목을 넣었습니다.`, 'ok');
       }
       repaint();
@@ -1360,14 +1426,26 @@ export async function renderStep3(root, state, wiz) {
     st.nego_key = key;
     negoRates().then((rates) => {
       const done = [], miss = [];
+      const pick = (target) => negoPick(rates, st, target);
       for (const b of wiz.get().blocks) {
         const target = NEGO_TARGET[b.block_code];
         if (!target) continue;
-        const r = rates.find((x) => x.target === target && x.company_key === st.basic.company_class && x.onsite_key === onsite);
+        const r = pick(target);
         if (!r) { miss.push(b.name); continue; }
         const rate = Math.round((1 - Number(r.rate)) * 1000) / 10;
         applyBlockDc(b, rate);
         done.push(`${b.name} ${rate}%`);
+        // AI Platform — 일반 할인율 대신 AI 적용율(기업구분별 고정가)
+        const ai = b.block_code === 'SOLUTION' ? pick('AI') : null;
+        if (ai) for (const it of b.items || []) {
+          if (isAiItem(it) && num(it.base_price) > 0) it.proposed_price = Math.round(num(it.base_price) * Number(ai.rate));
+        }
+      }
+      // 견적조건의 개발단가 문장('노임단가 기준의 NN%') — 경비관리는 기업구분의 인건비 적용율로 바꾼다(2026-12-02)
+      const lr = st.type.solution === 'EXPENSE' ? pick('LABOR') : null;
+      if (lr) {
+        const pct = Math.round(Number(lr.rate) * 1000) / 10;
+        for (const c of wiz.get().conds || []) c.text = String(c.text || '').replace(/(노임\s?단가\s?기준(?:의)?\s?)\d+(?:\.\d+)?%/, `$1${pct}%`);
       }
       if (done.length) { repaintLeft(); toast('기준단가 적용율로 할인율을 넣었습니다 — ' + done.join(', '), 'ok'); }
       if (miss.length) toast(`마스터 > 기준단가 적용율에 ${(ONSITES.find(([k]) => k === onsite) || [, onsite])[1]} 값이 없어 할인율을 그대로 두었습니다 (${miss.join(', ')})`, 'err');
@@ -1421,14 +1499,53 @@ export async function renderStep3(root, state, wiz) {
       const v = bandRow.band && bandRow.band_qty != null ? bandOf(variants, bandRow.band, bandRow.band_qty) : null;
       bandRow.base_price = v ? num(v.price) : null;
       bandRow.proposed_price = v ? num(v.price) : null;
+      applyTier(v);
       repaintLeft();
     };
+    // 구간 차수에 따라 금액이 바뀌는 행(2026-11-20 — AI 옵션: 1구간 월 10만 / 2~3구간 월 20만).
+    //   단가표 품목에 TIER 구간(1 · 2~3)이 있으면, 고른 요금 구간이 그 기준(인원 · 건수)에서 몇 번째인지로 금액을 고른다
+    function applyTier(v) {
+      if (!v) return;
+      const same = variants.filter((x) => bandKindOf(x) === bandKindOf(v)).sort((a, b) => num(a.min_qty) - num(b.min_qty));
+      const tier = same.findIndex((x) => num(x.min_qty) === num(v.min_qty)) + 1;
+      if (tier < 1) return;
+      for (const { r } of allRows()) {
+        const item = catalog.items.find((x) => x.code === r.item_code);
+        const tv = item && (item.variants || []).find((x) => x.key === 'TIER' && tier >= num(x.min_qty) && (x.max_qty == null || tier <= num(x.max_qty)));
+        if (!tv) continue;
+        r.base_price = num(tv.price);
+        r.proposed_price = num(tv.price);
+      }
+    }
     const kindSel = dis(h('select', { class: 'ss-select', style: 'width:90px;flex:none', onchange: (e) => applyBandQ(e.target.value, bandRow.band_qty ?? 1) },
       ...(bandRow && bandRow.band ? [] : [h('option', { value: '', selected: true, disabled: true }, '선택')]),
       ...kinds.map((k) => h('option', { value: k, selected: bandRow && bandRow.band === k }, BAND_KINDS[k][0]))), !bandRow);
     const qtyIn = dis(numInput(bandRow ? bandRow.band_qty ?? '' : '', () => {}, { class: 'ss-input', style: 'text-align:right;flex:1;min-width:0',
       onchange: (e) => applyBandQ(bandRow.band || kinds[0], String(e.target.value).replace(/,/g, '')) }), !bandRow || !bandRow.band);
     const qtyUnit = h('span', { style: 'align-self:center;font-size:13px;width:14px' }, bandRow && bandRow.band ? BAND_KINDS[bandRow.band][1] : '');
+
+    // 사용자 수 · 카드 건수 둘 다(2026-11-20 사용자 요청 — 경비정산 퍼블릭 클라우드 가격정책: 둘 중 고객에게 유리한 낮은 요금제로 제안)
+    //   구간에 인원(USER) · 건수(COUNT)가 다 있으면 두 칸을 받고, 넣은 숫자마다 구간 금액을 구해 낮은 쪽을 쓴다(같으면 사용자 수).
+    //   쓴 쪽은 band · band_qty, 다른 쪽은 band_alt 로 남긴다(저장 note 'BAND:USER:250|ALT:COUNT:1500')
+    const dual = kinds.includes('USER') && kinds.includes('COUNT');
+    const qtyOf = (k) => (bandRow && bandRow.band === k ? bandRow.band_qty : bandRow && bandRow.band_alt && bandRow.band_alt.band === k ? bandRow.band_alt.qty : null);
+    const applyLower = (userQ, cardQ) => {
+      if (!bandRow) return;
+      const q = (v) => (v === '' || v == null ? null : num(String(v).replace(/,/g, '')));
+      const u = q(userQ), c = q(cardQ);
+      const pu = u != null ? bandOf(variants, 'USER', u) : null, pc = c != null ? bandOf(variants, 'COUNT', c) : null;
+      const useCard = pc && (!pu || num(pc.price) < num(pu.price));
+      const [band, qty, other, otherQty] = useCard ? ['COUNT', c, 'USER', u] : [u != null || c == null ? 'USER' : 'COUNT', u != null || c == null ? u : c, 'COUNT', u != null ? c : null];
+      bandRow.band_alt = otherQty != null ? { band: other, qty: otherQty } : null;
+      applyBandQ(band, qty);
+    };
+    const dualIn = (k) => dis(numInput(qtyOf(k) ?? '', () => {}, { class: 'ss-input', style: 'text-align:right;width:90px;flex:none', 'aria-label': BAND_KINDS[k][0],
+      onchange: () => applyLower(userIn.value, cardIn.value) }), !bandRow);
+    const userIn = dual ? dualIn('USER') : null;
+    const cardIn = dual ? dualIn('COUNT') : null;
+    const appliedTag = (k) => h('span', { style: 'align-self:center;font-size:12px;color:var(--ss-primary);font-weight:600;width:28px' },
+      bandRow && bandRow.band === k && bandRow.band_qty != null ? '적용' : '');
+    const unitTag = (k) => h('span', { style: 'align-self:center;font-size:13px;width:14px' }, BAND_KINDS[k][1]);
 
     // 독립인프라
     const infraHits = allRows().filter(({ r }) => /^독립인프라/.test(String(r.name || '')));
@@ -1529,8 +1646,12 @@ export async function renderStep3(root, state, wiz) {
         h('span', { class: 'ss-detailbar__note' }, '답하면 아래 품목이 바뀝니다. 표에서 직접 고친 값은 그대로 둡니다.')),
       h('div', { class: 'qz-q' },
         field('서비스', true, need(svcSel, !svcCode)),
-        field('요금 기준', true, h('div', { class: 'qz-q__row' }, need(kindSel, !bandRow || !bandRow.band),
-          need(qtyIn, bandRow && bandRow.band && (bandRow.band_qty == null || bandRow.band_qty === '')), qtyUnit)),
+        dual
+          ? field('요금 기준', true, h('div', { class: 'qz-q__row' },
+            h('span', { style: 'align-self:center;font-size:13px' }, '사용자'), need(userIn, !bandRow || bandRow.band_qty == null), unitTag('USER'), appliedTag('USER'),
+            h('span', { style: 'align-self:center;font-size:13px;margin-left:8px' }, '카드'), need(cardIn, !bandRow || bandRow.band_qty == null), unitTag('COUNT'), appliedTag('COUNT')))
+          : field('요금 기준', true, h('div', { class: 'qz-q__row' }, need(kindSel, !bandRow || !bandRow.band),
+            need(qtyIn, bandRow && bandRow.band && (bandRow.band_qty == null || bandRow.band_qty === '')), qtyUnit)),
         // 부가 항목 — 체크하면 행을 넣고, 풀면 뺀다(2026-11-02 사용자 요청: 드롭다운보다 체크박스가 편하다)
         field('부가 항목', false, h('div', { class: 'qz-checks' },
           h('label', {}, infraSel, '독립인프라'), h('label', {}, biaSel, 'Poa-BiA'), h('label', {}, custSel, '커스터마이징'))),
@@ -1654,7 +1775,7 @@ export async function renderStep3(root, state, wiz) {
     return h('div', { class: 'qz-card' },
       h('div', { class: 'qz-cardhead', style: 'border-bottom:0' }, h('span', { class: 'qz-cardhead__title' }, '견적서 문구'),
         h('span', { class: 'ss-detailbar__note' }, '누르면 펼쳐서 고칩니다')),
-      payNo ? row('PAY', payNo, '결제 방안', `셋업비용 계약체결 ${r}% / 구축완료 ${100 - r}%${Array.isArray(pp.rows) && pp.rows.length ? ' · 직접 고친 문구' : ''}`, () => payPlanCard(payNo, true)) : null,
+      payNo ? row('PAY', payNo, '결제 방안', `${wiz.get().type.deployment === 'SAAS' ? '도입비용' : '셋업비용'} 계약체결 ${r}% / 구축완료 ${100 - r}%${Array.isArray(pp.rows) && pp.rows.length ? ' · 직접 고친 문구' : ''}`, () => payPlanCard(payNo, true)) : null,
       condNo ? row('CONDS', condNo, '견적조건', conds.length ? `${conds.length}문장 — ${conds[0].text}` : '문장 없음 — 견적서에 찍히지 않습니다', () => condCard(condNo, true)) : null);
   }
 
@@ -1729,7 +1850,7 @@ export async function renderStep3(root, state, wiz) {
 
   const shownPayRows = (c) => {
     const pp = payState();
-    return Array.isArray(pp.rows) && pp.rows.length ? pp.rows : payPlanDefault(c.final, c.monthlyFinal, pp.ratio ?? 50);
+    return Array.isArray(pp.rows) && pp.rows.length ? pp.rows : payPlanDefault(c.final, c.monthlyFinal, pp.ratio ?? 50, wiz.get().type.deployment);
   };
 
   // 결제 방안을 넣는 견적에서만 그린다(repaintLeft). 빼면 맨 위 [블록 추가] 목록에 '결제 방안' 이 나온다

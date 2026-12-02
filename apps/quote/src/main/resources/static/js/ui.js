@@ -36,11 +36,9 @@ export function statusBadge(status) {
 }
 
 let toastTimer;
-export function toast(msg, kind = '') {
-  const root = document.getElementById('toast-root');
-  const t = h('div', { class: `toast ${kind}` }, msg);
-  root.appendChild(t);
-  setTimeout(() => t.remove(), 3200);
+// 알림은 오류 · 완료 모두 화면 가운데 경고창으로 띄운다 — 오른쪽 아래 알림은 창에 가려 보이지 않았다(2026-11-18 사용자 요청)
+export function toast(msg) {
+  return alertModal(msg);
 }
 
 // 바깥(어두운 바탕)을 눌러 닫기 — 누르기 시작한 곳도 바깥일 때만. 창 안에서 글자를 끌어 고르다
@@ -49,6 +47,25 @@ function closeOnBackdrop(back, onClose) {
   let downOnBack = false;
   back.addEventListener('mousedown', (e) => { downOnBack = e.target === back; });
   back.addEventListener('click', (e) => { if (e.target === back && downOnBack) onClose(); downOnBack = false; });
+}
+
+// 경고창 — [확인] · Enter · Esc 로 닫는다. 같은 문구가 이미 떠 있으면 또 띄우지 않는다
+export function alertModal(message, title = '알림') {
+  const text = String(message ?? '');
+  if ([...document.querySelectorAll('.modal-alert .modal-body')].some((el) => el.textContent === text)) return Promise.resolve();
+  return new Promise((resolve) => {
+    const back = h('div', { class: 'modal-back modal-alert', style: 'z-index:1100' }); // 열려 있는 다른 창 위에
+    const close = () => { back.remove(); document.removeEventListener('keydown', onKey, true); resolve(); };
+    const onKey = (e) => { if (e.key === 'Enter' || e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); } };
+    const ok = h('button', { class: 'btn btn-primary', onclick: close }, '확인');
+    back.appendChild(h('div', { class: 'modal', style: 'width:420px' },
+      h('div', { class: 'modal-head' }, title),
+      h('div', { class: 'modal-body', style: 'white-space:pre-line;word-break:break-word;line-height:1.6' }, text),
+      h('div', { class: 'modal-foot' }, ok)));
+    document.body.appendChild(back);
+    document.addEventListener('keydown', onKey, true);
+    ok.focus();
+  });
 }
 
 export function confirmModal({ title, message, okLabel = '확인', danger = false }) {

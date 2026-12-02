@@ -163,9 +163,15 @@ public class PricingController {
         db.update("DELETE FROM sq_price_variants WHERE item_id = ?", itemId);
         List<Object> list = QuoteCalc.asList(variants);
         boolean step = hasStepPrice(); // V20 — 추가 1단위당 금액
+        boolean stepUnit = step && hasStepUnit(); // V29 — 추가 금액 단위 수(20명 단위 등)
         for (int i = 0; i < list.size(); i++) {
             Map<String, Object> v = QuoteCalc.asMap(list.get(i));
-            if (step) {
+            if (stepUnit) {
+                db.update("INSERT INTO sq_price_variants (item_id, `key`, label, min_qty, max_qty, rate, price, step_price, step_unit, sort)"
+                        + " VALUES (?,?,?,?,?,?,?,?,?,?)",
+                        itemId, v.get("key"), v.get("label"), v.get("min_qty"), v.get("max_qty"), v.get("rate"), v.get("price"),
+                        v.get("step_price"), v.get("step_unit"), nn(v.get("sort"), i));
+            } else if (step) {
                 db.update("INSERT INTO sq_price_variants (item_id, `key`, label, min_qty, max_qty, rate, price, step_price, sort)"
                         + " VALUES (?,?,?,?,?,?,?,?,?)",
                         itemId, v.get("key"), v.get("label"), v.get("min_qty"), v.get("max_qty"), v.get("rate"), v.get("price"),
@@ -177,6 +183,16 @@ public class PricingController {
                         nn(v.get("sort"), i));
             }
         }
+    }
+
+    private Boolean stepUnitCol;
+    /** V29 sq_price_variants.step_unit 가 있는가 */
+    private boolean hasStepUnit() {
+        if (Boolean.TRUE.equals(stepUnitCol)) return true;
+        Map<String, Object> r = db.first("SELECT COUNT(*) AS n FROM information_schema.columns WHERE table_schema = DATABASE()"
+                + " AND table_name = 'sq_price_variants' AND column_name = 'step_unit'");
+        stepUnitCol = r != null && ((Number) r.get("n")).intValue() > 0;
+        return stepUnitCol;
     }
 
     private Boolean stepPrice;

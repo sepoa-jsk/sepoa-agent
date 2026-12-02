@@ -227,7 +227,7 @@ export async function renderEditor(root, { mode, id }) {
     clear(bodyWrap).appendChild(loading()); clear(asideWrap);
     if (cond.deployment !== 'ONPREM') {
       clear(bodyWrap).appendChild(h('div', { class: 'panel' }, h('div', { style: 'padding:24px' },
-        h('div', { class: 'empty' }, 'SaaS 견적은 준비 중입니다. 온프레미스(ONPREM)를 선택하세요.'))));
+        h('div', { class: 'empty' }, '퍼블릭 클라우드 견적은 준비 중입니다. 온프레미스(ONPREM)를 선택하세요.'))));
       return;
     }
     let mods, labs, stds, negos;

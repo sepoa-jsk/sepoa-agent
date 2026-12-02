@@ -7,7 +7,7 @@ import { loadSaasCatalog, quoteService } from './step3-config.js';
 
 const DEP_LABEL = {
   ONPREM_LUMP: '온프레미스 일시불', ONPREM_INSTALL: '온프레미스 분납',
-  SAAS: 'SaaS', PCLOUD: 'Private Cloud',
+  SAAS: '퍼블릭 클라우드', PCLOUD: '프라이빗 클라우드',
 };
 // 견적 종류(2026-11-07 사용자 요청) — 유지보수 견적도 같은 견적 작성 화면에서 만든다. 템플릿을 종류로 거른다
 const QUOTE_TYPES = [['BUILD', '신규 구축'], ['MAINT', '유지보수']];
@@ -146,7 +146,7 @@ export async function renderStep2(root, state, wiz) {
   }
 
   // 3. SaaS 서비스 (SaaS 일 때)
-  if (svcCard) { svcCard.querySelector('h2').textContent = `${++no}. SaaS 서비스`; root.appendChild(svcCard); }
+  if (svcCard) { svcCard.querySelector('h2').textContent = `${++no}. 퍼블릭 클라우드 서비스`; root.appendChild(svcCard); }
 
   // 템플릿 — 고른 솔루션 · 구축형태 것만. [템플릿 불러오기] 창(왼쪽 목록 + 오른쪽 견적서 미리보기)에서 고른다.
   // 견적서 불러오기 창과 같은 구조(2026-10-30 사용자 요청). 직접 작성 · 견적서 불러오기도 여기서
@@ -191,7 +191,7 @@ async function serviceCard(state, root, wiz, sol) {
     wiz.patch({ type: { service: cur } });
   }
   return h('div', { class: 'card', style: 'margin-bottom:14px' },
-    h('div', { class: 'card-h' }, h('h2', {}, 'SaaS 서비스'),
+    h('div', { class: 'card-h' }, h('h2', {}, '퍼블릭 클라우드 서비스'),
       h('span', { class: 'sub' }, '고른 서비스로 구성(서비스 이용료 · 독립인프라 등)과 가격이 맞춰집니다')),
     h('div', { class: 'card-b', style: 'display:flex;gap:8px;flex-wrap:wrap' },
       ...services.map((x) => h('button', {
@@ -201,7 +201,7 @@ async function serviceCard(state, root, wiz, sol) {
           // 템플릿으로 구성을 이미 만든 뒤 서비스를 바꾸면 구성(서비스 이용료 · 독립인프라 · 모듈)도 바꿀지 묻는다(2026-11-04 사용자 요청).
           //   [변경] — 서비스를 바꾸고 3단계에서 새 서비스 기준으로 맞춘다 / [취소] — 서비스도 구성도 그대로
           if (cur && (wiz.get().blocks || []).length && !(await confirmModal({
-            title: 'SaaS 서비스 변경',
+            title: '퍼블릭 클라우드 서비스 변경',
             message: h('div', { style: 'line-height:1.7' },
               `서비스를 ${(services.find((y) => y.code === cur) || {}).label || cur} → ${x.label}(으)로 바꿉니다.`, h('br'),
               `견적 구성(서비스 이용료 · 독립인프라 · 모듈 체크)도 ${x.label} 기준으로 바꿀까요?`),

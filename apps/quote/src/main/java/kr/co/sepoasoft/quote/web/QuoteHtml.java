@@ -104,6 +104,20 @@ public class QuoteHtml {
                     quote.get("solution"))) unitBase.put(str(p.get("code")), p.get("base_price"));
             m.put("saasUnitBase", unitBase);
             m.put("solution", quote.get("solution"));
+            // 퍼블릭 클라우드 도입비용 표의 구분 칸 — 단가표 품목의 구분(기본 셋업 · 연동개발 · 기타, 2026-11-20 사용자 양식)
+            Map<String, Object> itemCat = new LinkedHashMap<>();
+            for (Map<String, Object> p : db.query("SELECT code, category FROM sq_price_items WHERE solution = ? AND deployment = 'SAAS'", quote.get("solution")))
+                if (Rows.truthy(p.get("category"))) itemCat.put(str(p.get("code")), p.get("category"));
+            m.put("saasItemCategory", itemCat);
+            // 퍼블릭 클라우드 수량 칸 '~200명' — 인원 · 건수가 들어간 구간의 끝(2026-11-20 사용자 양식). 품목 코드 → [키, 시작, 끝]
+            Map<String, Object> bandEnds = new LinkedHashMap<>();
+            for (Map<String, Object> v : db.query("SELECT i.code, v.`key`, v.min_qty, v.max_qty FROM sq_price_variants v JOIN sq_price_items i ON i.id = v.item_id"
+                    + " WHERE i.solution = ? AND i.deployment = 'SAAS' AND i.pricing_type = 'BAND'", quote.get("solution"))) {
+                @SuppressWarnings("unchecked")
+                List<Object[]> l = (List<Object[]>) bandEnds.computeIfAbsent(str(v.get("code")), k -> new ArrayList<Object[]>());
+                l.add(new Object[] { "COUNT".equals(v.get("key")) ? "COUNT" : "USER", num(v.get("min_qty")), v.get("max_qty") == null ? null : num(v.get("max_qty")) });
+            }
+            m.put("saasBandEnds", bandEnds);
         }
         m.put("payPlan", payPlan != null ? Rows.truthy(payPlan) : tpl != null && Rows.truthy(tpl.get("has_pay_plan")));
         // 견적조건 — 저장된 conditions 가 없을 때 쓴다
@@ -131,7 +145,7 @@ public class QuoteHtml {
     // ── 렌더 ─────────────────────────────────────────────────────
 
     static final Map<String, String> DEP_LABEL = Map.of(
-            "ONPREM_LUMP", "온프레미스", "ONPREM_INSTALL", "온프레미스", "ONPREM", "온프레미스", "SAAS", "SaaS", "PCLOUD", "Private Cloud");
+            "ONPREM_LUMP", "온프레미스", "ONPREM_INSTALL", "온프레미스", "ONPREM", "온프레미스", "SAAS", "퍼블릭 클라우드", "PCLOUD", "프라이빗 클라우드");
     private static final String[] CIRCLED = { "①", "②", "③", "④", "⑤", "⑥", "⑦", "⑧", "⑨" };
 
     /**
@@ -169,6 +183,17 @@ public class QuoteHtml {
         }
 
         List<Map<String, Object>> blocks = maps(quote.get("blocks"));
+        // 퍼블릭 클라우드 양식(2026-11-20 사용자 양식) — 서비스 비용(월) 표가 먼저, 도입비용(일시불) 표가 다음
+        boolean pub = "SAAS".equals(str(quote.get("deployment")));
+        // 경비관리 온프레미스(eAccounting) 양식(2026-12-02 샘플 견적서 일진그룹 · 알피니언메디칼) — 표 제목 · 합계 행 · 머리 칸 이름
+        boolean eacc = eacc(quote);
+        if (pub) {
+            List<Map<String, Object>> ordered = new ArrayList<>();
+            for (Map<String, Object> b : blocks) if (Rows.truthy(b.get("recurring"))) ordered.add(b);
+            for (Map<String, Object> b : blocks) if (!Rows.truthy(b.get("recurring"))) ordered.add(b);
+            blocks = ordered;
+        }
+        double roundUnit = quote.get("round_unit") == null ? 100000 : num(quote.get("round_unit"));
         double onetimeSub = 0, monthlySub = 0;
         int lastOnetime = -1, lastMonthly = -1, onetimeCount = 0;
         for (int i = 0; i < blocks.size(); i++) {
@@ -177,6 +202,8 @@ public class QuoteHtml {
             else { onetimeSub += num(b.get("subtotal")); lastOnetime = i; onetimeCount++; }
         }
         double onetimeTotal = num(quote.get("onetime_total"));
+        double dataMonthly = 0; // 경비관리 온프레미스 머리 '월 사용료' — 데이터서비스(유지보수 뺀 월 블록) 합계
+        for (Map<String, Object> b : blocks) if (Rows.truthy(b.get("recurring")) && !"MAINT".equals(str(b.get("block_code")))) dataMonthly += num(b.get("subtotal"));
         double monthlyTotal = num(quote.get("monthly_total"));
 
         @SuppressWarnings("unchecked")
@@ -188,22 +215,32 @@ public class QuoteHtml {
             Map<String, Object> b = blocks.get(i);
             boolean rec = Rows.truthy(b.get("recurring"));
             // 일시불 블록이 둘 이상이면 소계에 ①② 를 달고 '구축금액 Total (①+②)' 행을 붙인다 (실측 온프레미스)
-            String mark = !rec && onetimeCount >= 2 && seq < CIRCLED.length ? CIRCLED[seq++] : "";
+            String mark = !eacc && !rec && onetimeCount >= 2 && seq < CIRCLED.length ? CIRCLED[seq++] : "";
             if (!mark.isEmpty()) marks.add(mark);
             List<String> extra = new ArrayList<>();
-            if (i == lastOnetime) {
-                if (onetimeCount >= 2) extra.add(sumRow("구축금액 Total (" + String.join("+", marks) + ")", "", won(onetimeSub)));
-                if (onetimeSub - onetimeTotal > 0) extra.add(sumRow("제안금액(특별 DC 적용)", "", freeText(onetimeTotal)));
+            if (eacc) {
+                // 샘플: 합계금액(솔루션+개발비용) → 특별할인 → 견적금액 / 유지보수 뒤 견적금액(월)(십만 단위 버림)
+                if (i == lastOnetime) {
+                    if (onetimeCount >= 2) extra.add(sumRow("합계금액(솔루션+개발비용)", "", won(onetimeSub)));
+                    if (onetimeSub - onetimeTotal > 0) extra.add(sumRow("특별할인", "", won(onetimeSub - onetimeTotal)));
+                    extra.add(sumRow("견적금액", "", freeText(onetimeTotal)));
+                }
+                if ("MAINT".equals(str(b.get("block_code")))) extra.add(sumRow("견적금액(월)", "", won(floorTo(num(b.get("subtotal")), roundUnit))));
+            } else if (i == lastOnetime) {
+                if (onetimeCount >= 2) extra.add(sumRow((pub ? "도입비용 합계 (" : "구축금액 Total (") + String.join("+", marks) + ")", "", won(onetimeSub)));
+                // 퍼블릭 클라우드는 도입비용 합계를 끝전 버린 금액으로 싣는다 — 끝전만 다를 때는 특별 DC 행을 붙이지 않는다
+                double shown = pub ? floorTo(onetimeSub, roundUnit) : onetimeSub;
+                if (shown - onetimeTotal > 0) extra.add(sumRow("제안금액(특별 DC 적용)", "", freeText(onetimeTotal)));
             }
             if (i == lastMonthly && monthlySub - monthlyTotal > 0) extra.add(sumRow("월 사용료(특별 DC 적용)", "", won(monthlyTotal)));
-            body.append(blockTable(b, blockDefs, mark, extra, masters)).append('\n');
+            body.append(blockTable(b, blockDefs, mark, extra, masters, pub && onetimeCount == 1 && !rec ? roundUnit : -1, pub, eacc ? roundUnit : -1)).append('\n');
         }
 
         // 클라우드서비스 결제 방안 — 견적에서 넣기로 했거나(견적별 설정) 템플릿에서 켠 견적 (실측 SaaS · Private Cloud 하단)
-        String payPlan = payPlanOn(quote, masters) ? payPlan(solName, payPlanRows(quote, onetimeTotal, monthlyTotal)) : "";
+        String payPlan = payPlanOn(quote, masters) ? payPlan(solName, payPlanRows(quote, onetimeTotal, monthlyTotal), pub) : "";
 
         StringBuilder condHtml = new StringBuilder();
-        for (String c : conds) condHtml.append("<tr><td>-. ").append(esc(c)).append("</td></tr>");
+        for (String c : conds) condHtml.append("<tr><td>").append(pub ? "· " : "-. ").append(esc(c)).append("</td></tr>"); // 퍼블릭 클라우드 양식은 · (2026-11-20)
 
         // ── 머리 상자 ──
         String customer = str(quote.get("customer_name"));
@@ -211,10 +248,14 @@ public class QuoteHtml {
         // 자리(.seal · .sealimg 스타일, 이미지 seal.png)는 남겨 둔다
         String sealImg = "";
         String grand;
-        if (monthlyTotal != 0 || monthlySub != 0) {
+        if (eacc) { // 구축비 · 월 사용료(데이터서비스). 유지보수는 1년 무상 이후라 머리에 싣지 않는다(샘플)
+            grand = "<tr><td class=\"lbl\"" + (dataMonthly != 0 ? " rowspan=\"2\"" : "") + ">총 견 적 가</td><td class=\"amt\">" + wonSign(onetimeTotal) + "</td>"
+                    + "<td class=\"unit\">구축비(단위 : 원, 부가세 별도)</td></tr>"
+                    + (dataMonthly != 0 ? "<tr><td class=\"amt\">₩" + won(dataMonthly) + "</td><td class=\"unit\">월 사용료(단위 : 원, 부가세 별도)</td></tr>" : "");
+        } else if (monthlyTotal != 0 || monthlySub != 0) {
             grand = "<tr><td class=\"lbl\" rowspan=\"2\">총 견 적 가</td><td class=\"amt\">" + wonSign(onetimeTotal) + "</td>"
-                    + "<td class=\"unit\">클라우드서비스 셋업비용(단위 : 원, 부가세 별도)</td></tr>"
-                    + "<tr><td class=\"amt\">₩" + won(monthlyTotal) + "</td><td class=\"unit\">클라우드서비스 월사용료(단위 : 원, 부가세 별도)</td></tr>";
+                    + "<td class=\"unit\">" + (pub ? "도입비용" : "클라우드서비스 셋업비용") + "(단위 : 원, 부가세 별도)</td></tr>"
+                    + "<tr><td class=\"amt\">₩" + won(monthlyTotal) + "</td><td class=\"unit\">" + (pub ? "월 사용료" : "클라우드서비스 월사용료") + "(단위 : 원, 부가세 별도)</td></tr>";
         } else {
             grand = "<tr><td class=\"lbl\">총 견 적 가</td><td class=\"amt\">" + wonSign(onetimeTotal) + "</td>"
                     + "<td class=\"unit\">(단위 : 원, 부가세 별도)</td></tr>";
@@ -269,6 +310,17 @@ public class QuoteHtml {
                 + "\n\n</body></html>";
     }
 
+    /** 경비관리 온프레미스 양식인가 — 솔루션 경비관리 · 구축형태 온프레미스(일시불 · 분납) */
+    static boolean eacc(Map<String, Object> quote) {
+        return "EXPENSE".equals(str(quote.get("solution"))) && str(quote.get("deployment")).startsWith("ONPREM");
+    }
+
+    /** 합계 행 — 라벨 · (수량 빈칸) · 기준단가 합계 · 제안단가 합계 · 금액 (경비관리 온프레미스 샘플) */
+    private static String sumRow4(String label, String base, String proposed, String amount) {
+        return "<tr class=\"sum\"><td colspan=\"3\" class=\"c\">" + esc(label) + "</td><td></td><td class=\"r\">" + base + "</td><td class=\"r\">" + proposed + "</td>"
+                + "<td class=\"r\">" + amount + "</td></tr>";
+    }
+
     /** 표 안의 합계 행 — 앞 세 칸을 묶은 라벨 · 수량 칸 · (빈 두 칸) · 금액 */
     private static String sumRow(String label, String qty, String amount) {
         return "<tr class=\"sum\"><td colspan=\"3\" class=\"c\">" + esc(label) + "</td><td class=\"c\">" + qty + "</td><td></td><td></td>"
@@ -276,17 +328,32 @@ public class QuoteHtml {
     }
 
     /** 블록 1개 — 같은 '구분'(category) 이 연속되는 행은 rowspan 으로 묶는다. {@code extra} 는 표 끝에 붙는 합계 행 */
-    private String blockTable(Map<String, Object> b, Map<String, Object> blockDefs, String mark, List<String> extra, Map<String, Object> masters) {
+    /**
+     * @param setupRound 퍼블릭 클라우드 도입비용 표(일시불 블록이 하나)일 때 끝전 단위 — 합계 행을 '도입비용 합계(십만단위절사)' 로. 아니면 -1
+     * @param pub        퍼블릭 클라우드 양식(2026-11-20) — 서비스 비용 표 · 무상 표기 · 머리 칸 이름
+     */
+    private String blockTable(Map<String, Object> b, Map<String, Object> blockDefs, String mark, List<String> extra, Map<String, Object> masters,
+            double setupRound, boolean pub, double eaccRound) {
         String code = str(b.get("block_code"));
         Map<?, ?> def = blockDefs.get(code) instanceof Map<?, ?> d ? d : Map.of();
         boolean isLabor = "LABOR".equals(code);
+        boolean eacc = eaccRound >= 0;
         String title = firstNonEmpty(b.get("title"), def.get("name"), code);
+        if (eacc) title = switch (code) { // 샘플 표 제목
+            case "SOLUTION" -> "솔루션 비용";
+            case "LABOR" -> "개발 비용";
+            case "DATASVC" -> "데이터서비스 월사용료(옵션)";
+            default -> title;
+        };
         boolean recurring = Rows.truthy(b.get("recurring"));
 
         List<Map<String, Object>> rows = new ArrayList<>();
+        Map<?, ?> itemCat = pub && !recurring && masters.get("saasItemCategory") instanceof Map<?, ?> ic ? ic : Map.of();
         for (Map<String, Object> it : maps(b.get("items"))) {
             Map<String, Object> r = new LinkedHashMap<>();
-            r.put("gubun", firstNonEmpty(it.get("category"), title));
+            // 퍼블릭 클라우드 도입비용 — 구분은 단가표 품목의 구분(기본 셋업 · 연동개발). 없으면 견적에 담긴 구분
+            Object cat = itemCat.get(str(it.get("item_code")));
+            r.put("gubun", eacc && "SOLUTION".equals(code) ? "Poa Accounting" : firstNonEmpty(cat, it.get("category"), title));
             r.put("name", str(it.get("name")));
             r.put("spec", str(it.get("spec")));
             r.put("qty", num(it.get("qty")));
@@ -317,30 +384,60 @@ public class QuoteHtml {
         //   수량 '10 계정'(건수면 '10 건') · 기준단가 = 서비스 품목 1계정 단가 · 제안단가 = 금액 ÷ 수량 · 구분은 블록 전체를 템플릿 브랜드로
         List<Map<String, Object>> src = maps(b.get("items"));
         String bundleTitle = null;
+        boolean bundleCount = false;
         for (int i = 0; !isLabor && i < src.size() && i < rows.size(); i++) {
-            String note = str(src.get(i).get("note"));
+            String note = str(src.get(i).get("note")).split("\\|")[0]; // '|ALT:…' — 안 쓴 요금 기준(사용자 · 카드)은 견적서에 싣지 않는다
             if (!note.startsWith("BAND:")) continue;
             int n = 0;
-            while (i + 1 + n < src.size() && str(src.get(i + 1 + n).get("item_code")).matches(".*_SAAS_M\\d+$") && num(src.get(i + 1 + n).get("qty")) == 0) n++;
+            // 퍼블릭 클라우드는 옵션 모듈(Poa Budget · AI Platform · BIA 등, 금액 있는 모듈)까지 한 금액으로 묶는다(2026-11-20 사용자 양식)
+            while (i + 1 + n < src.size() && (pub ? str(src.get(i + 1 + n).get("item_code")).matches(".*_SAAS_(M\\d+|BIA)$")
+                    : str(src.get(i + 1 + n).get("item_code")).matches(".*_SAAS_M\\d+$") && num(src.get(i + 1 + n).get("qty")) == 0)) n++;
             if (n == 0) continue;
             String[] parts = note.split(":");
             boolean count = parts.length > 1 && "COUNT".equals(parts[1]);
             double bq = parts.length > 2 ? num(parts[2]) : 0;
             Map<String, Object> svc = rows.get(i);
             double amount = (double) svc.get("amount");
+            double modBase = 0, modProposed = 0;
+            if (pub) for (int k = 1; k <= n; k++) {
+                Map<String, Object> mr = rows.get(i + k);
+                double mq = (double) mr.get("qty");
+                amount += (double) mr.get("amount");
+                modBase += num(mr.get("base")) * mq;
+                modProposed += (mr.get("proposed") == null ? 0 : num(mr.get("proposed"))) * mq;
+            }
             Object unitBase = masters.get("saasUnitBase") instanceof Map<?, ?> ub ? ub.get(str(src.get(i).get("item_code"))) : null;
             Map<String, Object> first = rows.get(i + 1);
             first.put("bundleSpan", n);
-            first.put("bundleQty", bq > 0 ? numText(bq) + (count ? " 건" : " 계정") : qtyText((double) svc.get("qty"), (String) svc.get("unit"), false));
-            first.put("bundleBase", unitBase != null && num(unitBase) > 0 ? won(num(unitBase)) : "");
-            first.put("bundleProposed", bq > 0 ? won(Math.round(amount / bq)) : won(num(svc.get("proposed"))));
+            if (pub) {
+                // 퍼블릭 클라우드 — 수량 '~200명'(건수면 '~2,000건'), 기준단가 · 제안단가 · 제안금액은 구간 월 금액 그대로
+                bundleCount = count;
+                first.put("bundleQty", bq > 0 ? bandCeiling(masters, str(src.get(i).get("item_code")), count, bq) : qtyText((double) svc.get("qty"), (String) svc.get("unit"), false));
+                double svcAmt = (double) svc.get("amount");
+                double sb = (num(svc.get("base")) > 0 ? num(svc.get("base")) : svcAmt) + modBase;
+                double sp = (num(svc.get("proposed")) > 0 ? num(svc.get("proposed")) : svcAmt) + modProposed;
+                first.put("bundleBase", won(Math.max(sb, amount)));
+                first.put("bundleProposed", won(sp > 0 ? sp : amount));
+            } else {
+                first.put("bundleQty", bq > 0 ? numText(bq) + (count ? " 건" : " 계정") : qtyText((double) svc.get("qty"), (String) svc.get("unit"), false));
+                first.put("bundleBase", unitBase != null && num(unitBase) > 0 ? won(num(unitBase)) : "");
+                first.put("bundleProposed", bq > 0 ? won(Math.round(amount / bq)) : won(num(svc.get("proposed"))));
+            }
             first.put("bundleAmount", won(amount));
             for (int k = 2; k <= n; k++) rows.get(i + k).put("bundled", true);
             rows.remove(i);
             src = new ArrayList<>(src);
             src.remove(i);
-            String brand = str(masters.get("brand"));
-            if (!brand.isEmpty()) for (Map<String, Object> r : rows) r.put("gubun", brand);
+            String brand = pub ? "제공 서비스" : str(masters.get("brand"));
+            if (pub) {
+                // 퍼블릭 클라우드 — 묶은 모듈 행만 '제공 서비스', 그 밖의 월 품목(계열사 추가 · 스토리지 등)은 단가표 구분('기타', 2026-11-20)
+                Map<?, ?> cats = masters.get("saasItemCategory") instanceof Map<?, ?> ic2 ? ic2 : Map.of();
+                for (int k = 0; k < rows.size(); k++) {
+                    String cat = k < src.size() ? str(cats.get(str(src.get(k).get("item_code")))) : "";
+                    boolean inBundle = k >= i && k < i + n;
+                    rows.get(k).put("gubun", inBundle || cat.isEmpty() || "모듈".equals(cat) || "서비스이용료".equals(cat) ? brand : cat);
+                }
+            } else if (!brand.isEmpty()) for (Map<String, Object> r : rows) r.put("gubun", brand);
             if (bq > 0) bundleTitle = count ? "월 " + numText(bq) + "건 이하"
                     : ("PROCURE".equals(str(masters.get("solution"))) ? "구매담당자 " : "사용자 ") + numText(bq) + "계정 이하";
             break;
@@ -392,24 +489,41 @@ public class QuoteHtml {
             }
             Object base = r.get("base");
             String zr = r.containsKey("zeroSpan") ? " rowspan=\"" + r.get("zeroSpan") + "\"" : "";
+            // 퍼블릭 클라우드 — 기준단가가 있는데 제안금액이 0 이면 제안단가 · 제안금액에 '무상'(사용자 양식: 서비스 기본셋업)
+            boolean free = pub && !labor && (double) r.get("amount") == 0 && base != null && num(base) > 0;
             body.append("<td class=\"c\">").append(qtyText(qty, (String) r.get("unit"), labor)).append("</td>")
                     .append("<td class=\"r\"").append(zr).append(">").append(base != null && num(base) > 0 ? won(num(base)) : "").append("</td>")
-                    .append("<td class=\"r\"").append(zr).append(">").append(won(num(r.get("proposed")))).append("</td>")
-                    .append("<td class=\"r\"").append(zr).append(">").append(won((double) r.get("amount"))).append("</td></tr>");
+                    .append("<td class=\"r\"").append(zr).append(">").append(free ? "무상" : won(num(r.get("proposed")))).append("</td>")
+                    .append("<td class=\"r\"").append(zr).append(">").append(free ? "무상" : won((double) r.get("amount"))).append("</td></tr>");
         }
         String subLabel = isLabor ? "인건비 소계" : bundleTitle != null ? "서비스 사용료 소계" : title.endsWith("소계") ? title : title + " 소계";
-        body.append(sumRow(subLabel + (mark.isEmpty() ? "" : "(" + mark + ")"), isLabor ? fixed1(mmSum) : "", won(num(b.get("subtotal")))));
+        double subAmt = num(b.get("subtotal"));
+        if (pub && recurring && !isLabor) subLabel = "월 사용료";
+        if (setupRound >= 0) { // 퍼블릭 클라우드 도입비용 — 끝전 버린 합계
+            subLabel = "도입비용 합계" + roundLabel(setupRound);
+            subAmt = floorTo(subAmt, setupRound);
+        }
+        if (eacc && !isLabor) {
+            // 샘플: 소계 행에 기준단가 · 제안단가 합계도(단가 × 수량). 유지보수 합계 금액은 십만 단위 버림
+            subLabel = switch (code) { case "SOLUTION" -> "솔루션 소계"; case "DATASVC" -> "데이터서비스 합계(월)"; case "MAINT" -> "유지보수 합계"; default -> subLabel; };
+            double bs = 0, ps = 0;
+            for (Map<String, Object> it : maps(b.get("items"))) { bs += num(it.get("base_price")) * num(it.get("qty")); ps += num(it.get("proposed_price")) * num(it.get("qty")); }
+            body.append(sumRow4(subLabel, bs > 0 ? won(bs) : "", ps > 0 ? won(ps) : "", won("MAINT".equals(code) ? floorTo(subAmt, eaccRound) : subAmt)));
+        } else body.append(sumRow((eacc && isLabor ? "개발비용 소계" : subLabel) + (mark.isEmpty() ? "" : "(" + mark + ")"), isLabor ? fixed1(mmSum) : "", won(subAmt)));
         for (String e : extra) body.append(e);
 
-        String col2 = isLabor ? "역할" : recurring ? "시스템" : "모듈";
-        String col3 = isLabor ? "세부내역" : "세부기능";
-        String col4 = isLabor ? "공수(MM)" : "수량";
-        String head = bundleTitle != null ? "서비스 비용 <span style=\"color:#E53935\">(" + esc(bundleTitle) + ")</span>" : esc(title);
+        String col2 = isLabor ? "역할" : recurring && !pub && !eacc ? "시스템" : "모듈";
+        String col3 = isLabor ? (eacc ? "세부역할" : "세부내역") : "세부기능";
+        String col4 = isLabor ? (eacc ? "공수" : "공수(MM)") : pub && bundleTitle != null ? (bundleCount ? "수량(건)" : "수량(명)") : "수량";
+        String head = pub && recurring && !isLabor ? "서비스 비용"
+                : setupRound >= 0 ? "도입비용"
+                : bundleTitle != null ? "서비스 비용 <span style=\"color:#E53935\">(" + esc(bundleTitle) + ")</span>" : esc(title);
+        boolean perMonth = recurring && !pub; // 퍼블릭 클라우드는 머리 칸에 (월)을 붙이지 않는다 — 합계 행이 '월 사용료' 
         return "<div class=\"sec\">▣ " + head + "<span class=\"u\">(단위 : 원)</span></div>"
                 + "<table class=\"grid\"><colgroup><col style=\"width:13%\"><col style=\"width:15%\"><col style=\"width:27%\"><col style=\"width:9%\">"
                 + "<col style=\"width:12%\"><col style=\"width:12%\"><col style=\"width:12%\"></colgroup>"
-                + "<tr><th>구분</th><th>" + col2 + "</th><th>" + col3 + "</th><th>" + col4 + "</th><th>기준단가</th>"
-                + "<th>" + (recurring ? "제안단가(월)" : "제안단가") + "</th><th>" + (recurring ? "제안금액(월)" : "제안금액") + "</th></tr>"
+                + "<tr><th>구분</th><th>" + col2 + "</th><th>" + col3 + "</th><th>" + col4 + "</th><th>" + (eacc && perMonth ? "기준단가(월)" : "기준단가") + "</th>"
+                + "<th>" + (perMonth ? "제안단가(월)" : "제안단가") + "</th><th>" + (perMonth ? "제안금액(월)" : "제안금액") + "</th></tr>"
                 + body + "</table>";
     }
 
@@ -456,6 +570,7 @@ public class QuoteHtml {
         if (ratio <= 0 || ratio > 100) ratio = 50;
         String r1 = numText(ratio), r2 = numText(100 - ratio);
         long first = Math.round(onetime * ratio / 100);
+        if ("SAAS".equals(str(quote.get("deployment")))) return publicPayRows(onetime, monthly, ratio);
         if (onetime == 0) {
             out.add(new String[] { "서비스\n셋업비용", "1. 무상제공", "1. 셋업비용 : 무상제공", "-" });
         } else if (ratio >= 100) {
@@ -470,14 +585,35 @@ public class QuoteHtml {
         return out;
     }
 
-    /** 클라우드서비스 결제 방안 표 */
-    private static String payPlan(String solName, List<String[]> rows) {
+    /**
+     * 퍼블릭 클라우드 결제 방안 기본 문구(2026-11-20 사용자 양식) — 도입비용(계약체결 후 · 구축완료 후) · 월 사용료(매월 말).
+     * 견적 작성 화면(step3 payPlanDefault)도 같은 문구를 만든다 — 바꾸면 둘 다 바꾼다.
+     */
+    static List<String[]> publicPayRows(double onetime, double monthly, double ratio) {
+        List<String[]> out = new ArrayList<>();
+        String r1 = numText(ratio), r2 = numText(100 - ratio);
+        long first = Math.round(onetime * ratio / 100);
+        if (onetime == 0) {
+            out.add(new String[] { "도입비용", "-", "무상", "-" });
+        } else if (ratio >= 100) {
+            out.add(new String[] { "도입비용", "계약체결 후 100%", won(onetime) + "원", "계약체결 후 7일 이내 세금계산서 발행" });
+        } else {
+            out.add(new String[] { "도입비용", "계약체결 후 " + r1 + "%\n구축완료 후 " + r2 + "%",
+                    won(onetime) + "원\n  계약체결 후 " + r1 + "% : " + won(first) + "원\n  운영 개시 후 " + r2 + "% : " + won(onetime - first) + "원",
+                    "\n계약체결 후 7일 이내 세금계산서 발행\n서비스 개시 후 7일 이내 세금계산서 발행" });
+        }
+        out.add(new String[] { "월 사용료", "매월 말", won(monthly) + "원/매월", "서비스 개시일부터 매월 세금계산서 발행" });
+        return out;
+    }
+
+    /** 클라우드서비스 결제 방안 표 — 퍼블릭 클라우드는 제목이 '▣ 결제 방안'(2026-11-20 사용자 양식) */
+    private static String payPlan(String solName, List<String[]> rows, boolean pub) {
         StringBuilder body = new StringBuilder();
         for (String[] r : rows) {
             body.append("<tr><td class=\"c\">").append(br(r[0])).append("</td><td>").append(br(r[1])).append("</td><td>").append(br(r[2]))
                     .append("</td><td>").append(br(r[3])).append("</td></tr>");
         }
-        return "<div class=\"sec\">▣ " + esc(solName.isEmpty() ? "" : solName + " ") + "클라우드서비스 결제 방안</div>"
+        return "<div class=\"sec\">▣ " + (pub ? "결제 방안" : esc(solName.isEmpty() ? "" : solName + " ") + "클라우드서비스 결제 방안") + "</div>"
                 + "<table class=\"grid\"><colgroup><col style=\"width:13%\"><col style=\"width:20%\"><col style=\"width:31%\"><col style=\"width:36%\"></colgroup>"
                 + "<tr><th>구분</th><th>지급시점</th><th>비용</th><th>내역</th></tr>" + body + "</table>\n";
     }
@@ -646,6 +782,38 @@ public class QuoteHtml {
         if (labor) return fixed1(qty);
         if ("MM".equalsIgnoreCase(unit)) return fixed1(qty) + " MM";
         return numText(qty) + " " + (unit == null || unit.isEmpty() ? "식" : esc(unit)); // 단위가 없으면 실측처럼 '식'
+    }
+
+    /**
+     * 퍼블릭 클라우드 수량 칸 — 인원 · 건수가 들어간 구간의 끝을 '~200명'(건수 '~2,000건')으로. 끝이 없는 구간이면 넣은 수 그대로('320명')
+     */
+    @SuppressWarnings("unchecked")
+    static String bandCeiling(Map<String, Object> masters, String code, boolean count, double n) {
+        String u = count ? "건" : "명";
+        Object ends = masters.get("saasBandEnds") instanceof Map<?, ?> be ? be.get(code) : null;
+        if (ends instanceof List<?> l) {
+            for (Object o : l) {
+                Object[] v = (Object[]) o;
+                if (!(count ? "COUNT" : "USER").equals(v[0]) || n < (double) v[1]) continue;
+                if (v[2] == null) return won(n) + u;
+                if (n <= (double) v[2]) return "~" + won((double) v[2]) + u;
+            }
+        }
+        return "~" + won(n) + u;
+    }
+
+    /** 끝전 버리기 — unit 이 0 이하면 그대로 */
+    static double floorTo(double v, double unit) {
+        return unit > 0 ? Math.floor(v / unit) * unit : v;
+    }
+
+    /** 끝전 단위 표기 — 100,000 → (십만단위절사) */
+    static String roundLabel(double unit) {
+        if (unit == 100000) return "(십만단위절사)";
+        if (unit == 10000) return "(만단위절사)";
+        if (unit == 1000000) return "(백만단위절사)";
+        if (unit == 1000) return "(천단위절사)";
+        return "";
     }
 
     static String freeText(double v) {

@@ -76,7 +76,7 @@ export async function renderConditions(root) {
     clear(pane);
     const codeIn = h('input', { class: 'ss-input', value: cur.code, disabled: !cur.isNew, placeholder: '예) COND_EPRO_SAAS',
       oninput: (e) => { cur.code = e.target.value.trim().toUpperCase(); e.target.value = cur.code; } });
-    const nameIn = h('input', { class: 'ss-input', value: cur.name, placeholder: '예) 전자구매 SaaS 조건',
+    const nameIn = h('input', { class: 'ss-input', value: cur.name, placeholder: '예) 전자구매 퍼블릭 클라우드 조건',
       oninput: (e) => { cur.name = e.target.value; } });
     const field = (label, ctrl, cls = '') => h('div', { class: 'ss-field ' + cls }, h('label', {}, label, h('span', { class: 'req' }, ' *')), ctrl);
     pane.appendChild(h('div', { class: 'ss-subtitle' }, cur.isNew ? '새 문구 세트' : `${cur.name}(${cur.code})`));

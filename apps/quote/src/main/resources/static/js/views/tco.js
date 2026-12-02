@@ -26,7 +26,7 @@ export async function renderTco(root) {
         { class: 'ss-input', style: 'text-align:right', 'aria-label': label }));
     body.append(
       h('div', { class: 'ss-detailbar', style: 'margin-top:12px' },
-        h('span', { style: 'font-size:14px;font-weight:600;color:var(--ss-ink-1)' }, '▣ SaaS 비용 입력'),
+        h('span', { style: 'font-size:14px;font-weight:600;color:var(--ss-ink-1)' }, '▣ 퍼블릭 클라우드 비용 입력'),
         v.from ? h('span', { style: 'font-size:12.5px;color:var(--ss-ink-2);margin-left:12px' }, `불러온 견적: ${v.from}`) : null,
         h('div', { class: 'ss-detailbar__spacer' }),
         h('span', { class: 'ss-detailbar__note' }, '단위: 원, 부가세 별도. 저장하지 않는 계산 화면입니다.')),
@@ -75,7 +75,7 @@ export async function renderTco(root) {
       const t = search.value.trim().toLowerCase();
       clear(box);
       const rows = list.filter((q) => !t || String(q.customer_name || '').toLowerCase().includes(t) || String(q.quote_no).toLowerCase().includes(t));
-      if (!rows.length) box.appendChild(h('div', { class: 'ss-cell--empty', style: 'padding:16px' }, 'SaaS 견적이 없습니다.'));
+      if (!rows.length) box.appendChild(h('div', { class: 'ss-cell--empty', style: 'padding:16px' }, '퍼블릭 클라우드 견적이 없습니다.'));
       box.appendChild(h('table', { class: 'ss-grid', style: 'width:100%' },
         h('thead', {}, h('tr', {}, h('th', {}, '견적번호'), h('th', {}, '수신처'), h('th', {}, '일시불'), h('th', {}, '월 사용료'))),
         h('tbody', {}, ...rows.map((q) => h('tr', { style: 'cursor:pointer', onclick: () => { apply(q); m.close(); } },
@@ -83,7 +83,7 @@ export async function renderTco(root) {
           h('td', { style: 'text-align:right' }, won(q.onetime_total)), h('td', { style: 'text-align:right' }, won(q.monthly_total)))))));
     };
     search.addEventListener('input', paintList);
-    const m = openModal({ title: '견적 불러오기 — SaaS 견적', body: h('div', { style: 'min-width:600px' }, search, box) });
+    const m = openModal({ title: '견적 불러오기 — 퍼블릭 클라우드 견적', body: h('div', { style: 'min-width:600px' }, search, box) });
     paintList();
   }
 

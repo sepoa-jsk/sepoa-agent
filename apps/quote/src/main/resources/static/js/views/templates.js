@@ -12,7 +12,7 @@ import { laborBase } from './quote/pickers.js';
 // 미리보기 — 지금 화면의 값(저장 전 포함)으로 견적서 완성본을 그린다. 견적 작성·PDF 와 같은 렌더러(POST /api/quotes/preview)를 쓰고,
 //   고객사·견적번호·견적일자처럼 템플릿에 없는 값은 비워 둔다(header.blank). 인쇄 버튼으로 PDF 저장도 된다.
 const DEPLOYMENTS = [
-  ['ONPREM_LUMP', '구축형 일시불'], ['ONPREM_INSTALL', '구축형 분납'], ['SAAS', 'SaaS'], ['PCLOUD', 'Private Cloud'],
+  ['ONPREM_LUMP', '온프레미스 일시불'], ['ONPREM_INSTALL', '온프레미스 분납'], ['SAAS', '퍼블릭 클라우드'], ['PCLOUD', '프라이빗 클라우드'],
 ];
 const GRADES = [['초급', '초급'], ['중급', '중급'], ['고급', '고급'], ['특급', '특급']];
 const LABOR_BLOCKS = ['LABOR', 'SETUP'];       // 인력을 넣을 수 있는 블록

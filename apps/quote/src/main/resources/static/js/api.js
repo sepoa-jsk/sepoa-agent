@@ -97,6 +97,10 @@ export const api = {
   chat: (messages, context) => req('POST', '/api/chat', { messages, context }), // AI 도우미(Claude CLI) — context.quote_id: 지금 보는 견적
   mailConfig: () => req('GET', '/api/quotes/mail-config'),
   mailQuote: (id, body) => req('POST', `/api/quotes/${id}/mail`, body),
+  sealRequest: (id, body) => req('POST', `/api/quotes/${id}/seal`, body), // 인장시스템 날인요청 → { link }
+  sealDetail: (id) => req('GET', `/api/quotes/${id}/seal/detail`), // 저장한 상세설명(HTML) → { detail }
+  saveSealDetail: (id, body) => req('PUT', `/api/quotes/${id}/seal/detail`, body), // { detail, sealKind, docSeal, medium, cost }
+  sealStatus: (id) => req('GET', `/api/quotes/${id}/seal/status`), // 인장시스템 결재상태 → { no, status, name }
   excelUrl: (id) => `${BASE}/api/quotes/${id}/excel`,
   pdfUrl: (id) => `${BASE}/api/quotes/${id}/pdf`,
 
@@ -158,6 +162,7 @@ export const api = {
   masterList: (type, solution) =>
     req('GET', `/api/master/${type}${solution ? '?solution=' + encodeURIComponent(solution) : ''}`),
   masterCreate: (type, row) => req('POST', `/api/master/${type}`, row),
+  quickCustomer: (row) => req('POST', '/api/master/customers/new', row), // 견적 작성에서 신규 고객사 바로 등록(로그인 사용자)
   masterUpdate: (type, id, row) => req('PUT', `/api/master/${type}/${id}`, row),
   masterDelete: (type, id) => req('DELETE', `/api/master/${type}/${id}`),
 };

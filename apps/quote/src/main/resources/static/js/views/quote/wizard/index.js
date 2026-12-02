@@ -99,9 +99,11 @@ function dcOf(type, value) {
 }
 // SaaS 구간 행(step3-config.js) — note 'BAND:키:숫자' 를 읽고, 저장할 때 붙인 세부기능 끝 '(건수 40건 기준)' 줄을 떼어 낸다
 function bandOfNote(it) {
-  const m = /^BAND:(USER|COUNT|COMPANY)(?::([\d.]+))?$/.exec(it.note || '');
+  // '|ALT:COUNT:1500' — 사용자 수 · 카드 건수를 둘 다 넣은 견적의 안 쓴 쪽(2026-11-20)
+  const m = /^BAND:(USER|COUNT|COMPANY)(?::([\d.]+))?(?:\|ALT:(USER|COUNT|COMPANY):([\d.]+))?$/.exec(it.note || '');
   if (!m) return { spec: it.spec };
-  return { spec: String(it.spec || '').replace(BAND_LINE_RE, ''), band: m[1], band_qty: m[2] != null ? Number(m[2]) : Number(it.qty) || 1 };
+  return { spec: String(it.spec || '').replace(BAND_LINE_RE, ''), band: m[1], band_qty: m[2] != null ? Number(m[2]) : Number(it.qty) || 1,
+    ...(m[3] ? { band_alt: { band: m[3], qty: Number(m[4]) } } : {}) };
 }
 
 function fromQuote(q, tpl, tplConds) {
@@ -129,6 +131,7 @@ function fromQuote(q, tpl, tplConds) {
       item_code: it.item_code, category: it.category, name: it.name, unit: it.unit,
       ...bandOfNote(it),
       ...(/^MAINT_RATE:[\d.]+$/.test(it.note || '') ? { maint_rate: Number(it.note.split(':')[1]) } : {}), // 견적에서 고친 유지보수 요율
+      ...(/^PCT_RATE:[\d.]+$/.test(it.note || '') ? { pct_rate: Number(it.note.split(':')[1]) } : {}), // 회사추가 · 이중화 요율(2026-12-02)
       qty: Number(it.qty), base_price: n0(it.base_price), proposed_price: Number(it.proposed_price) || 0,
       amount: Number(it.amount) || 0,
     })),
@@ -186,7 +189,7 @@ const HEAD_ICONS = [
   [/첨부/, '<path d="M21 11.5 12.5 20a5 5 0 0 1-7-7L14 4.5a3.5 3.5 0 0 1 5 5L10.5 18a2 2 0 0 1-3-3L15 7.5"/>'],
   [/근거|메일/, '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>'],
   [/솔루션/, '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>'],
-  [/구축|SaaS|서비스/, '<path d="M7 18a4 4 0 0 1-.5-8A6 6 0 0 1 18 9a4.5 4.5 0 0 1-.5 9z"/>'],
+  [/구축|SaaS|클라우드|서비스/, '<path d="M7 18a4 4 0 0 1-.5-8A6 6 0 0 1 18 9a4.5 4.5 0 0 1-.5 9z"/>'],
   [/템플릿|정책/, '<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h5"/>'],
   [/품목|구성/, '<path d="M8 6h13M8 12h13M8 18h13"/><circle cx="4" cy="6" r="1"/><circle cx="4" cy="12" r="1"/><circle cx="4" cy="18" r="1"/>'],
   [/요약|금액/, '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>'],
@@ -477,7 +480,7 @@ export async function renderWizard(root, opts = {}) {
       h('div', { class: 'qz-info__row' },
         cell('수신처', inp('customer_name', '고객사명 (예: 솔브레인)', '220px', { list: 'wiz-customer-list' }), true),
         cell('고객 담당자', inp('customer_contact', '예) 김OO 책임', '150px')),
-        cell('견적용도', inp('purpose', '예) 전자구매시스템 구축 견적 (SaaS)', '320px')),
+        cell('견적용도', inp('purpose', '예) 전자구매시스템 구축 견적 (퍼블릭 클라우드)', '320px')),
         h('span', { 'data-keep': '' }, cell('상태', statusSelect({ style: 'width:96px' }))),
         state.quoteNo ? h('span', { class: 'qz-info__no' }, `${state.quoteNo}${state.revision > 1 ? ` · ${state.revision}차` : ''}`) : null,
         list));

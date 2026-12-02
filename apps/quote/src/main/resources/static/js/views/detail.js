@@ -13,7 +13,7 @@ import { copyQuote, viewQuote, deleteQuote } from './quote/quote-actions.js';
 
 const STATUS_FLOW = [['DRAFT', '작성중'], ['SENT', '발송'], ['WON', '수주'], ['LOST', '실주']];
 const TYPE_LABEL = { BUILD: '구축·서비스', MAINT: '유지보수', ADDDEV: '추가개발' };
-const DEP_LABEL = { ONPREM_LUMP: '구축형 일시불', ONPREM_INSTALL: '구축형 분납', SAAS: 'SaaS', PCLOUD: 'Private Cloud', ONPREM: '구축형' };
+const DEP_LABEL = { ONPREM_LUMP: '온프레미스 일시불', ONPREM_INSTALL: '온프레미스 분납', SAAS: '퍼블릭 클라우드', PCLOUD: '프라이빗 클라우드', ONPREM: '온프레미스' };
 const num = (v) => Number(v) || 0;
 
 export async function renderDetail(root, id) {

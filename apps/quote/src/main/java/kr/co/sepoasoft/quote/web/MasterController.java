@@ -60,7 +60,7 @@ public class MasterController {
                 List.of("solution", "code", "name", "base_price", "list_price", "note", "active", "sort")));
         // 네고율은 V3 에서 sort 를 추가했다 (Node 는 target, company_key, onsite_key 순 — API-spec 3절 J ③)
         TABLES.put("nego_rates", new Meta("sq_nego_rates", "id", "sort, onsite_key, company_key, target",
-                List.of("target", "company_key", "onsite_key", "rate", "sort")));
+                List.of("solution", "target", "company_key", "onsite_key", "rate", "sort")));
         TABLES.put("maintenance", new Meta("sq_maintenance_config", "id", "sort",
                 List.of("code", "name", "calc_type", "rate", "md_price", "md_per_mm", "tco_years", "free_months",
                         "note", "active", "sort")));
@@ -186,6 +186,36 @@ public class MasterController {
         }
         if (r == 0) throw ApiException.notFound();
         return row(m, renamePk ? newPk : id);
+    }
+
+    /**
+     * 신규 고객사 바로 등록 — 견적 작성의 [고객사 선택] 창에서 직접 입력해 저장한다(2026-11-18 사용자 요청).
+     * 로그인 사용자 누구나. 코드는 자동 채번, 받는 칸은 이름 · 담당자 · 연락처 · 이메일만. 같은 이름이 있으면 막는다.
+     */
+    @PostMapping("/customers/new")
+    public ResponseEntity<Map<String, Object>> quickCustomer(@RequestBody(required = false) Map<String, Object> body) {
+        Map<String, Object> b = body == null ? Map.of() : body;
+        String name = b.get("name") == null ? "" : String.valueOf(b.get("name")).trim();
+        if (name.isEmpty()) throw new ApiException(HttpStatus.BAD_REQUEST, "REQUIRED", "고객사명을 입력하세요.");
+        Map<String, Object> dup = db.first("SELECT code FROM sq_mst_customer WHERE REPLACE(name, ' ', '') = ? AND active <> 0",
+                name.replace(" ", ""));
+        if (dup != null) throw new ApiException(HttpStatus.CONFLICT, "DUPLICATE", "이미 등록된 고객사입니다 (" + dup.get("code") + "). 목록에서 고르세요.");
+        Map<String, Object> row = new LinkedHashMap<>();
+        row.put("code", nextCustomerCode());
+        row.put("name", name);
+        for (String k : List.of("contact_name", "contact_phone", "contact_email")) {
+            String v = b.get(k) == null ? "" : String.valueOf(b.get(k)).trim();
+            if (!v.isEmpty()) row.put(k, v);
+        }
+        List<String> cols = new ArrayList<>(row.keySet());
+        long id;
+        try {
+            id = db.insert("INSERT INTO sq_mst_customer (" + String.join(",", cols.stream().map(MasterController::bt).toList())
+                    + ") VALUES (" + Rows.placeholders(cols.size()) + ")", row.values().toArray());
+        } catch (DuplicateKeyException e) {
+            throw new ApiException(HttpStatus.CONFLICT, "DUPLICATE", "고객사 코드가 겹쳤습니다. 다시 저장하세요.");
+        }
+        return ResponseEntity.status(HttpStatus.CREATED).body(row(meta("customers"), id));
     }
 
     /** 고객사 다음 코드 — C+숫자 코드 중 가장 큰 것 + 1 (C0001 …) */

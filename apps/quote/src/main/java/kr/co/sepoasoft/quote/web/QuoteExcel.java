@@ -95,6 +95,16 @@ public class QuoteExcel {
         String customer = str(q.get("customer_name"));
 
         List<Map<String, Object>> blocks = maps(q.get("blocks"));
+        // 퍼블릭 클라우드 양식(2026-11-20) — 견적서 HTML(QuoteHtml)과 같다: 서비스 비용 표가 먼저, 도입비용 표가 다음
+        boolean pub = "SAAS".equals(str(q.get("deployment")));
+        boolean eacc = QuoteHtml.eacc(q); // 경비관리 온프레미스 양식(2026-12-02) — 견적서 HTML 과 같다
+        if (pub) {
+            List<Map<String, Object>> ordered = new ArrayList<>();
+            for (Map<String, Object> b : blocks) if (QuoteCalc.truthy(b.get("recurring"))) ordered.add(b);
+            for (Map<String, Object> b : blocks) if (!QuoteCalc.truthy(b.get("recurring"))) ordered.add(b);
+            blocks = ordered;
+        }
+        double roundUnit = q.get("round_unit") == null ? 100000 : num(q.get("round_unit"));
         double onetimeSub = 0, monthlySub = 0;
         int lastOnetime = -1, lastMonthly = -1, onetimeCount = 0;
         for (int i = 0; i < blocks.size(); i++) {
@@ -104,6 +114,9 @@ public class QuoteExcel {
         }
         double onetimeTotal = num(q.get("onetime_total")), monthlyTotal = num(q.get("monthly_total"));
         boolean cloud = monthlyTotal != 0 || monthlySub != 0;
+        double dataMonthly = 0; // 경비관리 온프레미스 머리 '월 사용료' — 데이터서비스(유지보수 뺀 월 블록) 합계
+        for (Map<String, Object> b : blocks) if (QuoteCalc.truthy(b.get("recurring")) && !"MAINT".equals(str(b.get("block_code")))) dataMonthly += num(b.get("subtotal"));
+        if (eacc) cloud = dataMonthly != 0;
 
         int r = 0;
         text(ws, r, 1, addr + " ☎:" + tel, style("addr"));
@@ -131,10 +144,12 @@ public class QuoteExcel {
         int grandRows = cloud ? 2 : 1;
         for (int i = 0; i < grandRows; i++) {
             boolean mon = i == 1;
-            double v = mon ? monthlyTotal : onetimeTotal;
+            double v = mon ? (eacc ? dataMonthly : monthlyTotal) : onetimeTotal;
             cell(ws, r + i, 1, i == 0 ? "총 견 적 가" : "", style("label"));
             cell(ws, r + i, 2, v == 0 && !mon ? "무상제공" : "₩" + won(v), style("amt"));
-            cell(ws, r + i, 3, cloud ? (mon ? "클라우드서비스 월사용료(단위 : 원, 부가세 별도)" : "클라우드서비스 셋업비용(단위 : 원, 부가세 별도)")
+            cell(ws, r + i, 3, eacc ? (mon ? "월 사용료" : "구축비") + "(단위 : 원, 부가세 별도)"
+                    : cloud ? (mon ? (pub ? "월 사용료" : "클라우드서비스 월사용료") + "(단위 : 원, 부가세 별도)"
+                    : (pub ? "도입비용" : "클라우드서비스 셋업비용") + "(단위 : 원, 부가세 별도)")
                     : "(단위 : 원, 부가세 별도)", style("unit"));
             cell(ws, r + i, 4, "", style("unit"));
             merge(ws, r + i, r + i, 3, 4);
@@ -160,12 +175,20 @@ public class QuoteExcel {
         for (int i = 0; i < blocks.size(); i++) {
             Map<String, Object> b = blocks.get(i);
             boolean rec = QuoteCalc.truthy(b.get("recurring"));
-            String mark = !rec && onetimeCount >= 2 && seq < CIRCLED.length ? CIRCLED[seq++] : "";
+            String mark = !eacc && !rec && onetimeCount >= 2 && seq < CIRCLED.length ? CIRCLED[seq++] : "";
             if (!mark.isEmpty()) marks.add(mark);
-            r = blockTable(ws, r, b, defs, mark, masters);
-            if (i == lastOnetime) {
-                if (onetimeCount >= 2) r = sumRow(ws, r, "구축금액 Total (" + String.join("+", marks) + ")", null, onetimeSub);
-                if (onetimeSub - onetimeTotal > 0) {
+            r = blockTable(ws, r, b, defs, mark, masters, pub && onetimeCount == 1 && !rec ? roundUnit : -1, pub, eacc ? roundUnit : -1);
+            if (eacc) { // 견적서 HTML 과 같다: 합계금액 → 특별할인 → 견적금액 / 유지보수 뒤 견적금액(월)
+                if (i == lastOnetime) {
+                    if (onetimeCount >= 2) r = sumRow(ws, r, "합계금액(솔루션+개발비용)", null, onetimeSub);
+                    if (onetimeSub - onetimeTotal > 0) r = sumRow(ws, r, "특별할인", null, onetimeSub - onetimeTotal);
+                    r = onetimeTotal == 0 ? sumRowText(ws, r, "견적금액", "무상제공") : sumRow(ws, r, "견적금액", null, onetimeTotal);
+                }
+                if ("MAINT".equals(str(b.get("block_code")))) r = sumRow(ws, r, "견적금액(월)", null, QuoteHtml.floorTo(num(b.get("subtotal")), roundUnit));
+            } else if (i == lastOnetime) {
+                if (onetimeCount >= 2) r = sumRow(ws, r, (pub ? "도입비용 합계 (" : "구축금액 Total (") + String.join("+", marks) + ")", null, onetimeSub);
+                double shown = pub ? QuoteHtml.floorTo(onetimeSub, roundUnit) : onetimeSub;
+                if (shown - onetimeTotal > 0) {
                     if (onetimeTotal == 0) r = sumRowText(ws, r, "제안금액(특별 DC 적용)", "무상제공");
                     else r = sumRow(ws, r, "제안금액(특별 DC 적용)", null, onetimeTotal);
                 }
@@ -177,7 +200,7 @@ public class QuoteExcel {
         // 결제 방안 — 견적서 HTML 과 같은 규칙(QuoteHtml.payPlanOn · payPlanRows)
         if (QuoteHtml.payPlanOn(q, masters)) {
             String sol = str(masters.get("solutionName"));
-            text(ws, r, 1, "▣ " + (sol.isEmpty() ? "" : sol + " ") + "클라우드서비스 결제 방안", style("sec"));
+            text(ws, r, 1, "▣ " + (pub ? "결제 방안" : (sol.isEmpty() ? "" : sol + " ") + "클라우드서비스 결제 방안"), style("sec"));
             r += 1;
             head(ws, r, new String[] { "구분", "지급시점", "비용", "", "내역", "", "" });
             merge(ws, r, r, 3, 4);
@@ -210,7 +233,7 @@ public class QuoteExcel {
         // 바깥 테두리만 실선 — 줄마다 선은 긋지 않는다(견적서 HTML 과 같다, 2026-11-04 사용자 요청)
         int first = r;
         for (String c : conds) {
-            cell(ws, r, 1, "-. " + c, style("condL"));
+            cell(ws, r, 1, (pub ? "· " : "-. ") + c, style("condL")); // 퍼블릭 클라우드 양식은 ·
             for (int col = 2; col <= 7; col++) cell(ws, r, col, "", style("condL"));
             merge(ws, r, r, 1, 7);
             r += 1;
@@ -231,32 +254,59 @@ public class QuoteExcel {
     }
 
     /** 블록 1개 — 머리행 · 품목/인력 행(같은 구분은 세로로 묶는다) · 소계 행. 다음 줄 번호를 돌려준다 */
-    private int blockTable(XSSFSheet ws, int r, Map<String, Object> b, Map<String, Object> defs, String mark, Map<String, Object> masters) {
+    /** setupRound · pub — 견적서 HTML(QuoteHtml.blockTable)과 같은 뜻: 퍼블릭 클라우드 도입비용 합계 끝전 단위(아니면 -1) · 퍼블릭 클라우드 양식 */
+    private int blockTable(XSSFSheet ws, int r, Map<String, Object> b, Map<String, Object> defs, String mark, Map<String, Object> masters,
+            double setupRound, boolean pub, double eaccRound) {
         String code = str(b.get("block_code"));
         boolean isLabor = "LABOR".equals(code);
         boolean rec = QuoteCalc.truthy(b.get("recurring"));
         Map<?, ?> def = defs.get(code) instanceof Map<?, ?> d ? d : Map.of();
+        boolean eacc = eaccRound >= 0;
         String title = firstNonEmpty(b.get("title"), def.get("name"), code);
+        if (eacc) title = switch (code) { // 경비관리 온프레미스 샘플 표 제목
+            case "SOLUTION" -> "솔루션 비용";
+            case "LABOR" -> "개발 비용";
+            case "DATASVC" -> "데이터서비스 월사용료(옵션)";
+            default -> title;
+        };
         // SaaS 서비스 비용 모듈 묶음 — 견적서(QuoteHtml)와 같은 규칙: 서비스 이용료 행(note 'BAND:…') 뒤 모듈 행(…_SAAS_M01, 수량 0)에 수량 · 단가 · 금액을 합친다
         List<Map<String, Object>> items = new ArrayList<>(maps(b.get("items")));
         int bundleAt = -1, bundleN = 0;
         String bundleTitle = null, bQty = null;
+        boolean bCount = false;
         double bBase = 0, bProposed = 0, bAmount = 0;
         for (int i = 0; !isLabor && i < items.size(); i++) {
             String note = str(items.get(i).get("note"));
+            note = note.split("\\|")[0]; // '|ALT:…' — 안 쓴 요금 기준은 싣지 않는다
             if (!note.startsWith("BAND:")) continue;
             int n = 0;
-            while (i + 1 + n < items.size() && str(items.get(i + 1 + n).get("item_code")).matches(".*_SAAS_M\\d+$") && num(items.get(i + 1 + n).get("qty")) == 0) n++;
+            while (i + 1 + n < items.size() && (pub ? str(items.get(i + 1 + n).get("item_code")).matches(".*_SAAS_(M\\d+|BIA)$")
+                    : str(items.get(i + 1 + n).get("item_code")).matches(".*_SAAS_M\\d+$") && num(items.get(i + 1 + n).get("qty")) == 0)) n++;
             if (n == 0) continue;
             String[] parts = note.split(":");
             boolean count = parts.length > 1 && "COUNT".equals(parts[1]);
             double bq = parts.length > 2 ? num(parts[2]) : 0;
             Map<String, Object> svc = items.get(i);
             bAmount = num(svc.get("amount"));
-            Object ub = masters.get("saasUnitBase") instanceof Map<?, ?> m ? m.get(str(svc.get("item_code"))) : null;
-            bBase = ub == null ? 0 : num(ub);
-            bProposed = bq > 0 ? Math.round(bAmount / bq) : num(svc.get("proposed_price"));
-            bQty = bq > 0 ? QuoteHtml.numText(bq) + (count ? " 건" : " 계정") : QuoteHtml.qtyText(num(svc.get("qty")), str(svc.get("unit")), false);
+            bCount = count;
+            if (pub) { // 퍼블릭 클라우드 — 수량 '~200명', 옵션 모듈까지 한 금액으로(견적서 HTML 과 같다)
+                bBase = num(svc.get("base_price")) > 0 ? num(svc.get("base_price")) : bAmount;
+                bProposed = num(svc.get("proposed_price")) > 0 ? num(svc.get("proposed_price")) : bAmount;
+                for (int k = 1; k <= n; k++) {
+                    Map<String, Object> mr = items.get(i + k);
+                    double mq = num(mr.get("qty"));
+                    bAmount += num(mr.get("amount"));
+                    bBase += num(mr.get("base_price")) * mq;
+                    bProposed += num(mr.get("proposed_price") != null ? mr.get("proposed_price") : mr.get("unit_price")) * mq;
+                }
+                bBase = Math.max(bBase, bAmount);
+                bQty = bq > 0 ? QuoteHtml.bandCeiling(masters, str(svc.get("item_code")), count, bq) : QuoteHtml.qtyText(num(svc.get("qty")), str(svc.get("unit")), false);
+            } else {
+                Object ub = masters.get("saasUnitBase") instanceof Map<?, ?> m ? m.get(str(svc.get("item_code"))) : null;
+                bBase = ub == null ? 0 : num(ub);
+                bProposed = bq > 0 ? Math.round(bAmount / bq) : num(svc.get("proposed_price"));
+                bQty = bq > 0 ? QuoteHtml.numText(bq) + (count ? " 건" : " 계정") : QuoteHtml.qtyText(num(svc.get("qty")), str(svc.get("unit")), false);
+            }
             if (bq > 0) bundleTitle = count ? "월 " + QuoteHtml.numText(bq) + "건 이하"
                     : ("PROCURE".equals(str(masters.get("solution"))) ? "구매담당자 " : "사용자 ") + QuoteHtml.numText(bq) + "계정 이하";
             items.remove(i);
@@ -264,17 +314,30 @@ public class QuoteExcel {
             bundleN = n;
             break;
         }
-        String brand = bundleAt >= 0 ? str(masters.get("brand")) : "";
-        text(ws, r, 1, "▣ " + (bundleTitle != null ? "서비스 비용 (" + bundleTitle + ")" : title), style("sec"));
+        String brand = bundleAt >= 0 ? (pub ? "제공 서비스" : str(masters.get("brand"))) : "";
+        String secTitle = pub && rec && !isLabor ? "서비스 비용" : setupRound >= 0 ? "도입비용"
+                : bundleTitle != null ? "서비스 비용 (" + bundleTitle + ")" : title;
+        boolean perMonth = rec && !pub;
+        text(ws, r, 1, "▣ " + secTitle, style("sec"));
         cell(ws, r, 7, "(단위 : 원)", style("unitR"));
         r += 1;
-        head(ws, r, new String[] { "구분", isLabor ? "역할" : rec ? "시스템" : "모듈", isLabor ? "세부내역" : "세부기능",
-                isLabor ? "공수(MM)" : "수량", "기준단가", rec ? "제안단가(월)" : "제안단가", rec ? "제안금액(월)" : "제안금액" });
+        head(ws, r, new String[] { "구분", isLabor ? "역할" : rec && !pub && !eacc ? "시스템" : "모듈", isLabor ? (eacc ? "세부역할" : "세부내역") : "세부기능",
+                isLabor ? (eacc ? "공수" : "공수(MM)") : pub && bundleTitle != null ? (bCount ? "수량(건)" : "수량(명)") : "수량", eacc && perMonth ? "기준단가(월)" : "기준단가",
+                perMonth ? "제안단가(월)" : "제안단가", perMonth ? "제안금액(월)" : "제안금액" });
         r += 1;
 
         List<Object[]> rows = new ArrayList<>(); // gubun, name, spec, qty, unit, base, proposed, amount, labor
-        for (Map<String, Object> it : items) {
-            rows.add(new Object[] { brand.isEmpty() ? firstNonEmpty(it.get("category"), title) : brand, str(it.get("name")), str(it.get("spec")), num(it.get("qty")),
+        // 퍼블릭 클라우드 도입비용 — 구분은 단가표 품목의 구분(견적서 HTML 과 같다)
+        Map<?, ?> itemCat = pub && !rec && masters.get("saasItemCategory") instanceof Map<?, ?> ic ? ic : Map.of();
+        Map<?, ?> cats = pub && masters.get("saasItemCategory") instanceof Map<?, ?> ic2 ? ic2 : Map.of();
+        for (int ix = 0; ix < items.size(); ix++) {
+            Map<String, Object> it = items.get(ix);
+            // 퍼블릭 클라우드 — 묶은 모듈 행만 '제공 서비스', 그 밖의 월 품목(계열사 추가 · 스토리지 등)은 단가표 구분(견적서 HTML 과 같다)
+            String cat = str(cats.get(str(it.get("item_code"))));
+            String g = !brand.isEmpty() && pub && !(ix >= bundleAt && ix < bundleAt + bundleN) && !cat.isEmpty() && !"모듈".equals(cat) && !"서비스이용료".equals(cat)
+                    ? cat : brand;
+            if (eacc && "SOLUTION".equals(code)) g = "Poa Accounting";
+            rows.add(new Object[] { g.isEmpty() ? firstNonEmpty(itemCat.get(str(it.get("item_code"))), it.get("category"), title) : g, str(it.get("name")), str(it.get("spec")), num(it.get("qty")),
                     str(it.get("unit")), it.get("base_price"), it.get("proposed_price") != null ? it.get("proposed_price") : it.get("unit_price"),
                     num(it.get("amount")), false });
         }
@@ -317,8 +380,14 @@ public class QuoteExcel {
             } else {
                 cell(ws, r, 4, QuoteHtml.qtyText(qty, (String) v[4], (boolean) v[8]), style("center"));
                 if (v[5] != null && num(v[5]) > 0) money(ws, r, 5, num(v[5]), style("money")); else cell(ws, r, 5, "", style("val"));
-                money(ws, r, 6, num(v[6]), style("money"));
-                money(ws, r, 7, (double) v[7], style("money"));
+                // 퍼블릭 클라우드 — 기준단가가 있는데 제안금액이 0 이면 '무상'
+                if (pub && !(boolean) v[8] && (double) v[7] == 0 && v[5] != null && num(v[5]) > 0) {
+                    cell(ws, r, 6, "무상", style("unitR"));
+                    cell(ws, r, 7, "무상", style("unitR"));
+                } else {
+                    money(ws, r, 6, num(v[6]), style("money"));
+                    money(ws, r, 7, (double) v[7], style("money"));
+                }
             }
             r += 1;
         }
@@ -338,7 +407,25 @@ public class QuoteExcel {
             r += 1;
         }
         String subLabel = isLabor ? "인건비 소계" : bundleTitle != null ? "서비스 사용료 소계" : title.endsWith("소계") ? title : title + " 소계";
-        return sumRow(ws, r, subLabel + (mark.isEmpty() ? "" : "(" + mark + ")"), isLabor ? fixed1(mmSum) : null, num(b.get("subtotal")));
+        double subAmt = num(b.get("subtotal"));
+        if (pub && rec && !isLabor) subLabel = "월 사용료";
+        if (setupRound >= 0) {
+            subLabel = "도입비용 합계" + QuoteHtml.roundLabel(setupRound);
+            subAmt = QuoteHtml.floorTo(subAmt, setupRound);
+        }
+        if (eacc && !isLabor) {
+            // 경비관리 온프레미스 샘플: 소계 행에 기준단가 · 제안단가 합계도. 유지보수 합계 금액은 십만 단위 버림
+            subLabel = switch (code) { case "SOLUTION" -> "솔루션 소계"; case "DATASVC" -> "데이터서비스 합계(월)"; case "MAINT" -> "유지보수 합계"; default -> subLabel; };
+            double bs = 0, ps = 0;
+            for (Map<String, Object> it : items) { bs += num(it.get("base_price")) * num(it.get("qty")); ps += num(it.get("proposed_price")) * num(it.get("qty")); }
+            sumLabel(ws, r, subLabel, null);
+            if (bs > 0) money(ws, r, 5, bs, style("sumMoney"));
+            if (ps > 0) money(ws, r, 6, ps, style("sumMoney"));
+            money(ws, r, 7, "MAINT".equals(code) ? QuoteHtml.floorTo(subAmt, eaccRound) : subAmt, style("sumMoney"));
+            return r + 1;
+        }
+        if (eacc && isLabor) subLabel = "개발비용 소계";
+        return sumRow(ws, r, subLabel + (mark.isEmpty() ? "" : "(" + mark + ")"), isLabor ? fixed1(mmSum) : null, subAmt);
     }
 
     private int sumRow(XSSFSheet ws, int r, String label, String qty, double amount) {

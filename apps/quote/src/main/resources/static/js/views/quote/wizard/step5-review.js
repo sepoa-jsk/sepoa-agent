@@ -4,7 +4,7 @@
 import { api as http } from '../../../api.js';
 import { h, toast } from '../../../ui.js';
 import { recalcBlocks, toBlocksPayload, previewHeader, discountPayload, monthlyDiscountPayload, svcFeeMissing, configMissing, priceMissingRows, zeroBlocks, focusZero } from './step3-config.js';
-import { downloadQuote, sealPreview } from '../quote-actions.js';
+import { downloadQuote, sealPreview, openSealWindow } from '../quote-actions.js';
 import { uploadPendingFiles } from './step1-basic.js';
 
 const num = (v) => Number(v) || 0;
@@ -37,7 +37,7 @@ function localChecks(state) {
   for (const t of zeroBlocks(state)) out.push({ level: 'ERROR', msg: t });
   const noPrice = priceMissingRows(state);
   if (noPrice.length) out.push({ level: 'ERROR', msg: `수량이 있는 행의 제안단가가 비어 있습니다: ${noPrice.join(', ')}` });
-  if (svcFeeMissing(state)) out.push({ level: 'ERROR', msg: 'SaaS 서비스 이용료 금액이 비어 있습니다(필수).' });
+  if (svcFeeMissing(state)) out.push({ level: 'ERROR', msg: '퍼블릭 클라우드 월 사용료 금액이 비어 있습니다(필수).' });
   for (const e of c.laborErrors) out.push({ level: 'WARN', msg: e });
   if (!b.purpose || !b.purpose.trim()) out.push({ level: 'WARN', msg: '견적용도가 비어 있습니다.' });
   return out;
@@ -70,6 +70,8 @@ export function reviewActions(state, wiz) {
       return;
     }
     publishBtn.disabled = true; publishBtn.textContent = '저장 중…';
+    // 인장시스템 신청 화면 창은 누르는 순간 열어 둔다 — 저장 · 전송을 기다린 뒤 열면 브라우저가 팝업으로 막는다
+    const win = openSealWindow();
     try {
       const payload = quotePayload(s);
       const { quote } = s.quoteId
@@ -78,15 +80,18 @@ export function reviewActions(state, wiz) {
       s.quoteId = quote.id;
       await uploadPendingFiles(s); // 저장 전에 담아 둔 파일(2026-11-03)
       wiz.finish(quote.id);
-      toast(`견적 ${quote.quote_no} 을(를) 저장했습니다.`, 'ok');
       location.hash = `#/quotes/${quote.id}`;
-      // 상세 화면이 그려진 뒤 날인 신청 창을 띄운다(저장된 내용으로 채운다)
-      setTimeout(() => sealPreview(quote), 300);
+      // 저장한 내용으로 인장시스템에 바로 날인요청을 보내고 신청 화면을 연다(2026-11-18 사용자 요청 — 저장 알림 · 날인 신청 창은 띄우지 않는다)
+      sealPreview(quote, { direct: true, win });
     } catch (err) {
+      if (win) win.close();
       publishBtn.disabled = false; publishBtn.textContent = '결재요청';
       toast(err.message, 'err');
     }
   });
-  // 업무 버튼(결재요청)과 문서 보기 버튼(PDF · Excel)은 액션 줄에서 다른 묶음에 놓는다(index.js paintTitle)
-  return { approve: publishBtn, docs: h('span', { style: 'display:contents' }, pdfBtn, xlsBtn) };
+  // [상세설명] — 인장시스템에 보낼 상세설명을 팝업에서 고쳐 저장한다(2026-11-20 사용자 요청). 저장된 견적 기준이라 저장 전에는 끈다
+  const detailBtn = h('button', { class: 'ss-btn ss-btn--save', disabled: !state.quoteId, title: state.quoteId ? '' : '임시저장 후 쓸 수 있습니다.',
+    onclick: () => sealPreview(saved, { detailOnly: true }) }, '상세설명');
+  // 업무 버튼(상세설명 · 결재요청)과 문서 보기 버튼(PDF · Excel)은 액션 줄에서 다른 묶음에 놓는다(index.js paintTitle)
+  return { approve: h('span', { style: 'display:contents' }, detailBtn, publishBtn), docs: h('span', { style: 'display:contents' }, pdfBtn, xlsBtn) };
 }

@@ -82,7 +82,7 @@ export function renderStep4(root, state, wiz) {
   if (!laborBlocks.length) {
     root.appendChild(h('div', { class: 'banner inf' },
       h('div', {}, h('b', {}, '이 견적에는 인력투입계획을 넣을 인력 행이 없습니다.'),
-        'SaaS·PCloud 는 셋업비가 MM 기반이라 3단계(구성)에서 함께 입력합니다. 다 됐으면 위쪽 [결재요청]을 누르세요.')));
+        '퍼블릭 · 프라이빗 클라우드는 도입비가 MM 기반이라 3단계(구성)에서 함께 입력합니다. 다 됐으면 위쪽 [결재요청]을 누르세요.')));
     return;
   }
 

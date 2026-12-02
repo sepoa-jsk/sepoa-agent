@@ -5,10 +5,10 @@
 // 모두 Promise 로 고른 값을 돌려주고, 닫으면 null(품목은 빈 배열).
 import { api } from '../../api.js';
 import { store } from '../../app.js';
-import { h, won, clear, openModal } from '../../ui.js';
+import { h, won, clear, openModal, toast } from '../../ui.js';
 
 // 구축형은 하나로 보인다(공통 · 일시불 · 분납을 합침, 2026-11-02 사용자 요청)
-const DEPLOYMENTS = [['', '전체 구축형태'], ['ONPREM', '구축형'], ['SAAS', 'SaaS'], ['PCLOUD', 'Private Cloud']];
+const DEPLOYMENTS = [['', '전체 구축형태'], ['ONPREM', '온프레미스'], ['SAAS', '퍼블릭 클라우드'], ['PCLOUD', '프라이빗 클라우드']];
 const depKey = (c) => (String(c || '').startsWith('ONPREM') ? 'ONPREM' : c || '');
 const depName = (c) => (DEPLOYMENTS.find(([k]) => k === depKey(c)) || [])[1] || c || '';
 
@@ -78,23 +78,77 @@ export function pickItems({ solution, deployment, exclude } = {}) {
   });
 }
 
-function singlePick({ title, head, load, row, empty, width }) {
+// 검색 — 보이는 칸만 본다. 띄어쓰기 · 하이픈은 무시한다(2026-11-18 사용자 요청: "B S G" = "BSG", 010-1234 = 0101234)
+const norm = (v) => String(v ?? '').toLowerCase().replace(/[\s-]/g, '');
+
+// create — 목록에 없으면 표에서 바로 등록하고 고른다(고객사 — 2026-11-18 사용자 요청).
+//   { cols: head 와 같은 순서로 'auto' | null | [key, label, required], save: async (row) => 저장된 행 }
+//   세포아 배치: 맨 위 검색 한 줄 → '목록' 줄 오른쪽에 [행추가][저장] → 표(새 행은 맨 위). 아래 버튼 줄은 없고 머리의 × 로 닫는다
+function singlePick({ title, head, load, row, match, empty, width, create }) {
   return new Promise(async (resolve) => {
     let list = [];
     let done = false;
+    let draft = null; // 행추가로 연 새 행 — 저장 전 값
+    let draftRow = null;
     const search = h('input', { class: 'ss-input', placeholder: '검색', style: 'flex:1', oninput: () => paint() });
     const { tbody, m } = pickerModal({ title, head, width, multi: false, filters: [search], onOk: () => {} });
-    m.back.querySelector('.modal-foot .btn-primary').remove(); // 한 줄을 누르면 바로 고른다
+    const finish = (x) => { done = true; m.close(); resolve(x); };
+    if (create) {
+      m.back.querySelector('.modal-foot').remove();
+      const mh = m.back.querySelector('.modal-head');
+      mh.style.cssText = 'display:flex;align-items:center';
+      mh.appendChild(h('button', { type: 'button', 'aria-label': '닫기', onclick: () => m.close(),
+        style: 'margin-left:auto;border:0;background:none;font-size:20px;line-height:1;color:var(--ss-ink-3);cursor:pointer' }, '×'));
+      // 검색은 돋보기 상자로 창 폭 전체
+      const filterRow = search.parentElement;
+      const box = h('div', { class: 'ss-search', style: 'width:100%' }, search,
+        h('span', { class: 'ss-search__btn', html: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>' }));
+      search.className = ''; search.style.cssText = '';
+      filterRow.replaceChildren(box);
+      filterRow.style.margin = '0';
+      const addBtn = h('button', { class: 'ss-btn ss-btn--gridrow', type: 'button', onclick: () => addRow() }, '행추가');
+      const saveBtn = h('button', { class: 'ss-btn ss-btn--save', type: 'button', onclick: () => save() }, '저장');
+      filterRow.after(h('div', { class: 'ss-detailbar', style: 'margin:16px 0 8px' },
+        h('b', { style: 'font-size:13px' }, create.label || '목록'), h('span', { class: 'ss-detailbar__spacer' }),
+        h('span', { style: 'display:flex;gap:4px' }, addBtn, saveBtn)));
+      const firstKey = create.cols.find((c) => Array.isArray(c))[0];
+      function addRow() {
+        if (!draft) { draft = { [firstKey]: search.value.trim() }; paint(); }
+        tbody.querySelector(`[data-k="${firstKey}"]`)?.focus();
+      }
+      async function save() {
+        if (!draft) { toast('행추가로 새 행을 입력하세요.', 'err'); return; }
+        const body = Object.fromEntries(Object.entries(draft).map(([k, v]) => [k, String(v ?? '').trim()]));
+        const miss = create.cols.find((c) => Array.isArray(c) && c[2] && !body[c[0]]);
+        if (miss) {
+          const el = tbody.querySelector(`[data-k="${miss[0]}"]`);
+          el?.classList.add('is-req-empty');
+          toast(`${miss[1]}을(를) 입력하세요.`, 'err');
+          el?.focus();
+          return;
+        }
+        saveBtn.disabled = true;
+        try { finish(await create.save(body)); } catch (err) { toast(err.message, 'err'); } finally { saveBtn.disabled = false; }
+      }
+      draftRow = () => h('tr', {}, ...create.cols.map((c) => {
+        if (c === 'auto') return h('td', { style: 'text-align:center;background:#F3F4F6;color:var(--ss-ink-3)' }, '자동채번');
+        if (!c) return h('td', { style: 'background:#F3F4F6' });
+        const [k, label, req] = c;
+        const inp = h('input', { class: 'ss-cellinput', type: 'text', 'data-k': k, 'aria-label': label, value: draft[k] ?? '',
+          oninput: (e) => { draft[k] = e.target.value; e.target.classList.remove('is-req-empty'); },
+          onkeydown: (e) => { if (e.key === 'Enter') { e.preventDefault(); save(); } } });
+        return h('td', { class: 'ss-cell--edit ss-cell--input' }, inp);
+      }));
+    }
     const obs = new MutationObserver(() => { if (!m.back.isConnected) { obs.disconnect(); if (!done) resolve(null); } });
     obs.observe(document.body, { childList: true });
     function paint() {
-      const q = search.value.trim().toLowerCase();
+      const q = norm(search.value);
       clear(tbody);
-      const rows = list.filter((x) => !q || JSON.stringify(x).toLowerCase().includes(q));
-      if (!rows.length) tbody.appendChild(h('tr', {}, h('td', { colspan: head.length, class: 'ss-cell--empty' }, empty)));
-      for (const x of rows) {
-        tbody.appendChild(h('tr', { class: 'is-clickable', onclick: () => { done = true; m.close(); resolve(x); } }, ...row(x)));
-      }
+      if (draft) tbody.appendChild(draftRow()); // 새 행은 검색과 상관없이 맨 위에 둔다
+      const rows = list.filter((x) => !q || (match ? match(x) : [JSON.stringify(x)]).some((v) => norm(v).includes(q)));
+      if (!rows.length && !draft) tbody.appendChild(h('tr', {}, h('td', { colspan: head.length, class: 'ss-cell--empty' }, q && list.length ? '검색 결과가 없습니다.' : empty)));
+      for (const x of rows) tbody.appendChild(h('tr', { class: 'is-clickable', onclick: () => finish(x) }, ...row(x)));
     }
     try { list = await load(); } catch { list = []; }
     paint();
@@ -110,6 +164,7 @@ export function pickRole() {
     title: '직무 선택 (노임단가)', width: '760px', empty: '노임단가가 없습니다. 협회노임단가 화면에서 등록하세요.',
     head: ['직무코드', '직무명', '등급', '노임단가 (M/D)', '회사 기준단가 (원)', '비고'],
     load: async () => (await api.laborRates()).rates || [],
+    match: (r) => [r.role_code, r.role_name, r.grade, r.note],
     row: (r) => [h('td', { class: 'ss-cell--link' }, r.role_code), h('td', { class: 'ss-cell--left' }, r.role_name), h('td', {}, r.grade || ''),
       h('td', { class: 'ss-cell--amount' }, won(r.wage_md)), h('td', { class: 'ss-cell--amount' }, won(laborBase(r))), h('td', { class: 'ss-cell--left' }, r.note || '')],
   });
@@ -117,13 +172,19 @@ export function pickRole() {
 
 export function pickCustomer() {
   return singlePick({
-    title: '고객사 선택', width: '820px', empty: '등록된 고객사가 없습니다. 기준정보 > 고객사에서 등록하거나 직접 입력하세요.',
+    title: '고객사 선택', width: '820px', empty: '고객사가 없습니다.',
+    create: {
+      label: '고객사 목록',
+      cols: ['auto', ['name', '고객사명', true], null, ['contact_name', '담당자'], ['contact_phone', '연락처'], ['contact_email', '이메일']],
+      save: async (row) => ({ ...(await api.quickCustomer(row)).row, _via: null }), // 코드는 서버가 자동 채번(C0004 …)
+    },
     head: ['코드', '고객사명', '원청사', '담당자', '연락처', '이메일'],
     // 간접 고객(경유 업체가 있는 행)은 경유 업체 행을 _via 로 붙여 돌려준다 — 견적에서 수신처 = 경유 업체, 최종 고객사 = 이 고객
     load: async () => {
       const all = ((await api.masterList('customers')).rows || []).filter((c) => c.active !== 0);
       return all.map((c) => ({ ...c, _via: c.via_code ? all.find((p) => p.code === c.via_code) || null : null }));
     },
+    match: (c) => [c.code, c.name, c._via && c._via.name, c.contact_name, c.contact_phone, c.contact_email],
     row: (c) => [h('td', { class: 'ss-cell--link' }, c.code),
       h('td', { class: 'ss-cell--left' }, c.name, c.kind === 'PARTNER' ? h('span', { style: 'margin-left:6px;font-size:11px;color:var(--ss-ink-3)' }, '원청사') : null),
       h('td', { class: 'ss-cell--left' }, c._via ? c._via.name : ''), h('td', {}, c.contact_name || ''),

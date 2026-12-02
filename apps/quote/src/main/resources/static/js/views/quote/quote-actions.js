@@ -105,13 +105,27 @@ export async function downloadQuote(quote, kind, btn) {
   }
 }
 
+// 인장시스템 신청 화면 창 — 미리 열어 둔 창이 있으면 거기에, 없으면 새로 연다
+export function openSealWindow() {
+  const win = window.open('', 'sepoa-seal', 'width=1280,height=860');
+  // 인장시스템 창이 이미 열려 있으면 다른 사이트 창이라 안을 고칠 수 없다(브라우저가 막는다) — 문구 없이 그 창을 그대로 쓴다.
+  //   예전에는 여기서 오류가 나 [결재요청]이 '저장 중…'에서 멈췄다(2026-11-20)
+  try { if (win) win.document.body.innerHTML = '<p style="font:14px sans-serif;padding:24px;color:#475569">인장시스템 연결 중…</p>'; } catch { /* 이미 열린 인장시스템 창 */ }
+  return win;
+}
+function openSeal(link, win) {
+  if (win && !win.closed) { win.location.href = link; win.focus(); } else window.open(link, 'sepoa-seal', 'width=1280,height=860');
+}
+
 // 인장시스템 연계 — 인장시스템 날인 신청 화면에 넣을 내용을 미리 만들어 보여 준다(2026-11-02 사용자 요청).
-// 아직 보내지 않는다(연동 전). 칸은 모두 고칠 수 있다(2026-11-02 사용자 요청) — 고친 값은 이 창 안에서만 쓰고 저장하지 않는다.
+// [전송]으로 인장시스템 날인요청 인터페이스에 보내고 신청 화면을 연다(2026-11-18). 칸은 모두 고칠 수 있다(2026-11-02 사용자 요청) — 고친 값은 저장하지 않는다.
 // 칸은 인장시스템 신청 화면과 같은 순서:
 //   신청명 · 상세설명 · 인감/증명 구분 · 전자/실물 구분 · 날인용도 · 제출처 · 날인대상서류(이 견적서 PDF) · 비고
-export async function sealPreview(quote) {
+// opts.direct — 이 창을 띄우지 않고 처음 값 그대로 바로 보낸다([결재요청] — 2026-11-18 사용자 요청: 이 창은 숨김).
+//   opts.win — 누르는 순간 미리 열어 둔 창(응답 뒤에 열면 브라우저가 팝업으로 막는다). 인장시스템 신청 화면을 여기에 연다
+export async function sealPreview(quote, opts = {}) {
   let q;
-  try { q = (await api.getQuote(quote.id)).quote; } catch (err) { return toast(err.message, 'err'); }
+  try { q = (await api.getQuote(quote.id)).quote; } catch (err) { if (opts.win) opts.win.close(); return toast(err.message, 'err'); }
   // 견적에 올린 첨부파일 — 있으면 날인대상서류 아래에 같이 보여 준다(2026-11-04 사용자 요청). 못 읽으면 칸만 뺀다
   let attach = [];
   try { attach = (await api.quoteFiles(q.id, 'ATTACH')).files || []; } catch { /* 첨부 없이 연다 */ }
@@ -183,8 +197,29 @@ export async function sealPreview(quote) {
     note: `<p>세포아 견적 시스템 ${q.quote_no} 에서 연계</p>`, // 비고도 에디터(HTML)
     docKind: '사용인감', docSeal: '사용인감', docName: fileName, docCount: 1,
   };
+  // [상세설명] 팝업에서 저장한 내용이 있으면 그것을 쓴다(2026-11-20 사용자 요청). 없으면 위에서 만든 처음 값
+  //   상세설명과 함께 인감 · 전자/실물 · 투입형태 · 공수도 저장해 둔다(2026-11-20 사용자 요청)
+  try {
+    const saved = await api.sealDetail(q.id);
+    if (saved.detail) data.detail = saved.detail;
+    if (saved.sealKind) data.sealKind = data.docKind = saved.sealKind;
+    if (saved.docSeal) data.docSeal = saved.docSeal;
+    if (saved.medium) data.medium = saved.medium;
+    if (saved.cost && typeof saved.cost === 'object') Object.assign(cost, saved.cost);
+  } catch { /* 저장한 것 없이 */ }
+  if (opts.direct) {
+    try {
+      openSeal((await api.sealRequest(q.id, data)).link, opts.win);
+    } catch (err) {
+      if (opts.win) opts.win.close();
+      toast(err.message, 'err');
+    }
+    return;
+  }
   // 고르는 칸은 목록에서 고르거나 직접 친다(datalist)
-  const LISTS = { 'seal-kinds': ['사용인감', '법인인감', '서명인', '인감증명서'], 'seal-uses': ['견적서', '계약서', '제안서', '확인서'] };
+  // 인장시스템 날인요청 인터페이스가 받는 값만(2026-11-18 — 서버 SealController 가 코드로 바꾼다)
+  const LISTS = { 'seal-kinds': ['사용인감', '법인인감'], 'seal-names': ['사용인감', '법인인감', '직인'],
+    'seal-uses': ['견적서', '계약서', '입찰서류', '신청서', '서약서', '작업계획서', '품의서', '준공서류', '사용인감계', '통장발행 및 출금', '은행거래 관련 서류', '기타'] };
   const lists = Object.entries(LISTS).map(([id, vs]) => h('datalist', { id: 'q2-' + id }, ...vs.map((v) => h('option', { value: v }))));
   const ed = (key, extra = {}) => h('input', { class: 'ss-input', value: data[key] ?? '', style: 'width:100%', ...extra,
     oninput: (e) => { data[key] = e.target.value; } });
@@ -239,10 +274,44 @@ export async function sealPreview(quote) {
     });
     repaintDetail();
   };
-  const costBar = labor.length ? h('div', { class: 'q2-cost' }, h('span', { class: 'q2-cost__label' }, '투입형태'), modeSel,
+  const costBar = labor.length || opts.detailOnly ? h('div', { class: 'q2-cost' }, h('span', { class: 'q2-cost__label' }, '투입형태'), modeSel,
     boxes.mm.wrap, boxes.inMm.wrap, boxes.outMm.wrap,
     h('button', { type: 'button', class: 'ss-btn ss-btn--default', onclick: rewrite }, '원가 반영'),
     h('span', { class: 'q2-cost__note' }, `※ 1 M/M 원가: 내부 ${won(COST_MM.IN)}원 · 외주 ${won(COST_MM.OUT)}원 · 파트너사턴키 ${won(COST_MM.TURNKEY)}원`)) : null;
+  // [상세설명] 버튼(2026-11-20 사용자 요청) — 예전 날인 신청 창의 상세설명만 띄워 고치고 저장한다. 저장한 내용은 [결재요청] 때 그대로 보낸다
+  if (opts.detailOnly) {
+    let dm;
+    const saveBtn = h('button', { class: 'ss-btn ss-btn--save', onclick: async () => {
+      saveBtn.disabled = true;
+      try {
+        await api.saveSealDetail(q.id, { detail: data.detail, sealKind: data.sealKind, docSeal: data.docSeal, medium: data.medium, cost: { ...cost } });
+        dm.close();
+        toast('저장했습니다.', 'ok');
+      } catch (err) { toast(err.message, 'err'); } finally { saveBtn.disabled = false; }
+    } }, '저장');
+    const dtop = h('div', { class: 'q2-seal__top' },
+      h('div', { class: 'q2-seal__title' }, '상세설명', h('span', { class: 'q2-seal__no' }, `${q.quote_no}${rev}`)),
+      h('div', { style: 'display:flex;gap:4px;align-items:center' },
+        h('button', { class: 'ss-btn ss-btn--default', onclick: () => dm.close() }, '닫기'), saveBtn));
+    // 날인 정보 — 결재요청 때 인장시스템에 넘기는 고르는 값(예전 날인 신청 창의 인감/증명 구분 · 인감명 · 전자/실물)
+    const pick = (key, values, label, also) => h('select', { class: 'ss-select', style: 'width:100%', 'aria-label': label,
+      onchange: (e) => { data[key] = e.target.value; if (also) data[also] = e.target.value; } },
+      ...values.map((v) => h('option', { value: v, selected: v === data[key] }, v)));
+    const dsec = (no, title, ...body) => h('section', { class: 'q2-sec' },
+      h('h3', { class: 'q2-sec__h' }, h('span', { class: 'q2-sec__no' }, String(no)), title), ...body);
+    const dth = (label) => h('th', {}, label, h('span', { class: 'q2-req' }, ' *'));
+    const sealInfo = h('table', { class: 'q2-form' },
+      h('colgroup', {}, h('col', { style: 'width:130px' }), h('col', {}), h('col', { style: 'width:130px' }), h('col', {}), h('col', { style: 'width:130px' }), h('col', {})),
+      h('tbody', {}, h('tr', {},
+        dth('인감/증명 구분'), h('td', {}, pick('sealKind', ['사용인감', '법인인감'], '인감/증명 구분', 'docKind')),
+        dth('인감명'), h('td', {}, pick('docSeal', ['사용인감', '법인인감', '직인'], '인감명')),
+        dth('전자/실물 구분'), h('td', {}, pick('medium', ['전자', '실물'], '전자/실물 구분')))));
+    dm = openModal({ title: '', body: h('div', { class: 'q2-seal' }, dtop, dsec(1, '날인 정보', sealInfo), dsec(2, '상세설명', costBar, detail)) });
+    const dbox = dm.back.querySelector('.modal');
+    dbox.classList.add('q2-seal-modal');
+    dbox.querySelector('.modal-head')?.remove();
+    return;
+  }
   const medium = h('select', { class: 'ss-select', style: 'width:100%', onchange: (e) => { data.medium = e.target.value; } },
     ...['전자', '실물'].map((v) => h('option', { value: v, selected: v === data.medium }, v)));
   const cellIn = (key, extra = {}) => h('input', { class: 'ss-cellinput', value: data[key] ?? '', ...extra, oninput: (e) => { data[key] = e.target.value; } });
@@ -254,7 +323,7 @@ export async function sealPreview(quote) {
     h('thead', {}, h('tr', {}, ...['인감구분 *', '인감명 *', '서류명 *', '날인횟수', '날인서류', '실물 날인서류', '기타파일'].map((t) => h('th', {}, t)))),
     h('tbody', {}, h('tr', {},
       h('td', { class: 'ss-cell--input' }, cellIn('docKind', { list: 'q2-seal-kinds', style: 'text-align:center' })),
-      h('td', { class: 'ss-cell--input' }, cellIn('docSeal', { style: 'text-align:center' })),
+      h('td', { class: 'ss-cell--input' }, cellIn('docSeal', { list: 'q2-seal-names', style: 'text-align:center' })),
       h('td', { class: 'ss-cell--input' }, cellIn('docName', { style: 'text-align:left' })),
       h('td', { class: 'ss-cell--input' }, cellIn('docCount', { inputMode: 'numeric', style: 'text-align:right' })),
       h('td', {}, docLink), h('td', {}, '-'), h('td', {}, '-'))));
@@ -268,19 +337,33 @@ export async function sealPreview(quote) {
       h('td', {}, f.uploaded_by_name || '-'),
       h('td', {}, String(f.created_at || '').slice(0, 16))))));
   let m;
+  const sendBtn = h('button', { class: 'ss-btn ss-btn--save', onclick: () => send() }, '전송');
   const winSlot = h('span', { style: 'display:inline-flex' });
   const top = h('div', { class: 'q2-seal__top' },
     h('div', { class: 'q2-seal__title' }, '인장시스템 날인 신청', h('span', { class: 'q2-seal__no' }, `${q.quote_no}${rev}`)),
     h('div', { style: 'display:flex;gap:4px;align-items:center' },
       winSlot, // 최소화 · 최대화(창이 만들어진 뒤 채운다)
       h('button', { class: 'ss-btn ss-btn--default', onclick: () => m.close() }, '닫기'),
-      // 전송 — 자리만 둔다(2026-11-02 사용자 요청 "기능은 이후 추가"). 누르면 준비 중이라고 알린다
-      h('button', { class: 'ss-btn ss-btn--save', onclick: () => toast('전송 기능은 준비 중입니다. 인장시스템 연동 후 사용할 수 있습니다.', 'err') }, '전송')));
+      sendBtn));
+  // 전송(2026-11-18 사용자 요청) — 서버가 인장시스템 날인요청 인터페이스로 보내고, 돌려받은 주소(ACCESS_LINK)로 신청 화면을 연다.
+  // 창은 누르는 순간 먼저 열어 둔다(응답을 기다린 뒤 열면 브라우저가 팝업으로 막는다)
+  async function send() {
+    const win = openSealWindow();
+    sendBtn.disabled = true; sendBtn.textContent = '전송 중…';
+    try {
+      openSeal((await api.sealRequest(q.id, data)).link, win);
+      m.close();
+    } catch (err) {
+      if (win) win.close();
+      toast(err.message, 'err');
+    } finally {
+      sendBtn.disabled = false; sendBtn.textContent = '전송';
+    }
+  }
   m = openModal({
     title: '',
     body: h('div', { class: 'q2-seal' },
       top,
-      h('p', { class: 'q2-seal__note' }, '인장시스템 날인 신청 화면에 들어갈 내용입니다. 칸은 모두 고칠 수 있으며, 아직 연동 전이라 보내지 않습니다. 고친 값은 창을 닫으면 처음 값으로 돌아갑니다.'),
       ...lists,
       sec(1, '신청 정보',
         h('table', { class: 'q2-form' },

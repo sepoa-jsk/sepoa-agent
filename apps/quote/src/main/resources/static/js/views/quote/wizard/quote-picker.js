@@ -7,7 +7,7 @@ import { api as http } from '../../../api.js';
 import { h, won, clear, openModal } from '../../../ui.js';
 import { viewQuote } from '../quote-actions.js';
 
-const DEP_LABEL = { ONPREM_LUMP: '구축형 일시불', ONPREM_INSTALL: '구축형 분납', SAAS: 'SaaS', PCLOUD: 'Private Cloud' };
+const DEP_LABEL = { ONPREM_LUMP: '온프레미스 일시불', ONPREM_INSTALL: '온프레미스 분납', SAAS: '퍼블릭 클라우드', PCLOUD: '프라이빗 클라우드' };
 const STATUS_LABEL = { DRAFT: '작성중', SUBMITTED: '제출', SENT: '발송', WON: '수주', LOST: '실주' };
 const purposeOf = (memo) => (String(memo || '').match(/\[견적용도\]\s*(.+)/) || [])[1] || '';
 const looksLikeQuoteNo = (s) => /^(qt|s)?\d/i.test(s);

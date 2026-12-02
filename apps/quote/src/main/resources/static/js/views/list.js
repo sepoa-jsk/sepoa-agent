@@ -14,15 +14,18 @@ import { store } from '../app.js';
 const STATUS = { DRAFT: '작성중', SENT: '발송', WON: '수주', LOST: '실주' };
 const STATUS_OPTS = [['', '전체'], ...Object.entries(STATUS)];
 // 구축형태 조건 — 구축형은 일시불 · 분납을 함께 찾는다(서버가 ONPREM → ONPREM_*)
-const DEP_OPTS = [['', '전체'], ['ONPREM', '구축형'], ['SAAS', 'SaaS'], ['PCLOUD', 'Private Cloud']];
-const DEP = { ONPREM_LUMP: '구축형 일시불', ONPREM_INSTALL: '구축형 분납', ONPREM: '구축형', SAAS: 'SaaS', PCLOUD: 'Private Cloud' };
+const DEP_OPTS = [['', '전체'], ['ONPREM', '온프레미스'], ['SAAS', '퍼블릭 클라우드'], ['PCLOUD', '프라이빗 클라우드']];
+const DEP = { ONPREM_LUMP: '온프레미스 일시불', ONPREM_INSTALL: '온프레미스 분납', ONPREM: '온프레미스', SAAS: '퍼블릭 클라우드', PCLOUD: '프라이빗 클라우드' };
 // 견적용도는 메모의 [견적용도] 줄이다
 const purposeOf = (memo) => (String(memo || '').match(/\[견적용도\]\s*(.+)/) || [])[1] || '';
 // 칸 너비 고정 — 한 칸(고객사)이 남는 폭을 다 먹지 않게. 선택 칸 60px
 const COLS = [
-  ['선택', 60], ['고객사', 200], ['견적용도', 340], ['견적일자', 100], ['견적번호', 160], ['차수', 60], ['솔루션', 100], ['구축형태', 120],
-  ['공급가액', 130], ['부가세', 110], ['합계금액', 130], ['월사용료', 120], ['상태', 80], ['작성자', 90],
+  ['선택', 60], ['고객사', 200], ['견적용도', 340], ['견적일자', 100], ['견적번호', 160], ['차수', 60], ['솔루션', 100], ['구축형태', 140],
+  ['공급가액', 130], ['부가세', 110], ['합계금액', 130], ['월사용료', 120], ['상태', 80], ['날인신청번호', 150], ['결재상태', 110], ['작성자', 90],
 ];
+// 인장시스템 결재상태(SM_STATUS) 이름 — 명세 ver1.3 '날인신청 상태코드'
+const SEAL_STATUS = { T: '임시저장', I: '결재요청', R: '결재반려', CW: '전자날인 대기', CP: '전자날인 처리중', CF: '전자날인 실패',
+  SCF: '계약 생성 실패', C: '완료', DW: '검수요청', DR: '검수반려', DC: '검수완료' };
 const PAGE_SIZE = 100; // API 최대치. 넘칠 때만 아래에 페이지 이동이 나온다
 
 // 'YYYY-MM-DD' → 'YYYY/MM/DD' (SingleSuite 날짜 표기)
@@ -225,6 +228,7 @@ export async function renderList(root) {
       picked.clear(); allBox.checked = false;
       clear(tbody);
       if (!quotes.length) tbody.appendChild(emptyRow('조회된 견적이 없습니다.'));
+      const sealCells = {};
       for (const q of quotes) {
         const open = () => { location.hash = `#/quotes/${q.id}`; };
         const purpose = purposeOf(q.memo);
@@ -246,13 +250,32 @@ export async function renderList(root) {
           // 월사용료 — 월정액(SaaS 등)이 없는 견적은 '-'
           h('td', { class: 'ss-cell--amount' }, Number(q.monthly_total) ? won(q.monthly_total) : '-'),
           h('td', { class: 'ss-cell--emphasis' }, STATUS[q.status] || q.status),
+          // 날인신청번호 — 결재요청 때 인장시스템이 돌려준 번호(V23 seal_no, 2026-11-20 사용자 요청). 보내기 전이면 '-'
+          h('td', {}, q.seal_no || '-'),
+          // 결재상태 — 마지막으로 읽은 값을 먼저 보이고, 아래에서 인장시스템에 다시 물어 바꾼다(2026-11-20 사용자 요청)
+          (sealCells[q.id] = h('td', {}, q.seal_no ? (SEAL_STATUS[q.seal_status] || q.seal_status || '') : '-')),
           h('td', {}, q.created_by_name || '-')));
       }
       paintPager(total);
+      refreshSealStatus(quotes.filter((q) => q.seal_no), sealCells);
     } catch (err) {
       clear(tbody).appendChild(emptyRow(err.message));
       toast(err.message, 'err');
     }
+  }
+
+  // 결재상태 새로 읽기 — 날인신청번호가 있는 줄만, 4건씩 나눠 묻는다. 못 읽으면 마지막으로 읽은 값을 그대로 둔다
+  async function refreshSealStatus(rows, cells) {
+    const queue = [...rows];
+    const work = async () => {
+      for (let q = queue.shift(); q; q = queue.shift()) {
+        try {
+          const r = await api.sealStatus(q.id);
+          if (r && r.status && cells[q.id] && cells[q.id].isConnected) cells[q.id].textContent = r.name || r.status;
+        } catch { /* 그대로 둔다 */ }
+      }
+    };
+    await Promise.all([work(), work(), work(), work()]);
   }
 
   // 상태별 건수 — 목록 API 가 상태별 집계를 주지 않으므로 상태마다 size=1 로 total 만 받는다.

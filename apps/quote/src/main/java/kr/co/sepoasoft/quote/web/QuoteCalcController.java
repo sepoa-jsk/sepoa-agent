@@ -279,6 +279,16 @@ public class QuoteCalcController {
      * 템플릿에 단위가 없으면 인원, 숫자가 없으면 1 로 본다. 구간이 없는 품목은 그대로 둔다(band 키도 넣지 않는다).
      * 예전에 넣은 인원 구간은 key 가 비어 있다 — 가격정책 화면처럼 COUNT 가 아니면 인원이다.
      */
+    /**
+     * 끝 없는 구간에서 추가 금액을 몇 번 더하는가 — 단위 수(V29 step_unit, 예 20명)마다 한 번. 없거나 1 이면 1단위마다(V20).
+     * 예) 301명 이상 · 20명 단위 → 301~320명 0번 · 321~340명 1번. 견적 작성 화면(step3 bandOf)과 같은 계산
+     */
+    static double stepUnits(double n, double min, Object unitVal) {
+        double unit = unitVal == null ? 1 : Js.toNumber(unitVal);
+        if (!(unit > 1)) return n - min;
+        return Math.max(0, Math.ceil((n - min + 1) / unit) - 1);
+    }
+
     private static void applyBand(Map<String, Object> it, Object bandKey, Object bandQty, List<Map<String, Object>> variants) {
         if (variants == null || variants.isEmpty()) return;
         String band = "COUNT".equals(bandKey) || "COMPANY".equals(bandKey) ? (String) bandKey : "USER"; // COMPANY — 회사 수(2026-11-04)
@@ -292,7 +302,7 @@ public class QuoteCalcController {
             if (v.get("max_qty") != null && n > Js.toNumber(v.get("max_qty"))) continue;
             // 추가 1단위당 금액(V20 step_price) — 끝 없는 구간에서 시작 수를 넘는 만큼 더한다
             double step = v.get("step_price") == null ? 0 : Js.toNumber(v.get("step_price"));
-            price = Js.json(Js.toNumber(v.get("price")) + (step > 0 ? step * (n - Js.toNumber(v.get("min_qty"))) : 0));
+            price = Js.json(Js.toNumber(v.get("price")) + (step > 0 ? step * stepUnits(n, Js.toNumber(v.get("min_qty")), v.get("step_unit")) : 0));
             break;
         }
         it.put("base_price", price);

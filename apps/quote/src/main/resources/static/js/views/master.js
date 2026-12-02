@@ -17,8 +17,10 @@ const CLASS_PRESET = [
   ['ENT', '대기업'], ['PUBLIC', '공공기관'], ['FINANCE', '금융'],
   ['MID', '중견기업'], ['SMALL', '중소기업'],
 ];
-const ONSITE_PRESET = [['ONSITE', '상주'], ['REMOTE', '비상주'], ['PARTIAL', '부분상주']]; // 부분상주 — 견적 품목 상주 여부(2026-11-02)
-const NEGO_TARGETS = [['MODULE', '솔루션'], ['LABOR', '인건비']]; // 네고율 상단 선택 상자
+const ONSITE_PRESET = [['ONSITE', '상주'], ['REMOTE', '비상주'], ['PARTIAL', '부분상주'], ['ALL', '전체']]; // 부분상주 — 견적 품목 상주 여부(2026-11-02)
+const NEGO_TARGETS = [['MODULE', '솔루션'], ['LABOR', '인건비'], ['AI', 'AI Platform']];
+// 적용율의 솔루션 칸(2026-12-02) — 비우면 전 솔루션 공통
+const NEGO_SOLUTIONS = [['', '공통'], ['EXPENSE', '경비관리'], ['PROCURE', '전자구매'], ['SEAL', '전자인장']]; // 네고율 상단 선택 상자
 
 // 협회직군(standard_role_code) 목록 — 인력구분 매핑 preset·표시에 공용.
 const STD_ROLES = [
@@ -136,9 +138,10 @@ const MASTERS = [
     // 기업구분 선택지는 기업구분 마스터의 사용 중인 행. 행삭제는 실제 삭제(사용 컬럼 없음).
     type: 'nego_rates', label: '기준단가 적용율', pk: 'id', scoped: false,
     filterTarget: NEGO_TARGETS,
-    uniqueCombo: ['onsite_key', 'company_key'],
-    list: ['onsite_key', 'company_key', 'rate', 'sort'],
+    uniqueCombo: ['solution', 'onsite_key', 'company_key'],
+    list: ['solution', 'onsite_key', 'company_key', 'rate', 'sort'],
     fields: [
+      { key: 'solution', label: '솔루션', type: 'preset', options: NEGO_SOLUTIONS },
       // 코드 칸(codeview)은 옆 선택 칸에서 고른 코드를 글자로 보여주기만 한다 — 저장 대상 아님 (사용자 지정)
       { key: '_onsite_code', label: '상주코드', type: 'codeview', of: 'onsite_key' },
       { key: 'onsite_key', label: '상주구분', type: 'preset', required: true, options: ONSITE_PRESET, rerenders: true },
@@ -386,7 +389,7 @@ export async function renderMaster(root) {
         // 네고율: 기업구분 선택지를 기업구분 마스터(사용 중, 정렬 순)에서 새로 받는다
         try {
           const { rows: cc } = await api.masterList('company_classes');
-          const opts = (cc || []).filter((r) => r.active).sort((a, b) => a.sort - b.sort).map((r) => [r.key, r.label]);
+          const opts = [...new Map((cc || []).filter((r) => r.active).sort((a, b) => a.sort - b.sort).map((r) => [r.key, r.label]))]; // 기업구분은 솔루션마다 행이 있어 코드로 한 번만
           if (opts.length) companyOpts = opts;
         } catch { /* 못 받으면 기본 5종 */ }
       }

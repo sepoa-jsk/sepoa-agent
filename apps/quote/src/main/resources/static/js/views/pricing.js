@@ -12,7 +12,7 @@ import { h, toast, clear, confirmModal, resizableColumns, numInput, openModal, w
 //
 // 견적 품목 탭은 견적 템플릿 · 견적 작성이 단가를 찾는 표다(템플릿 품목코드 → 이 표의 코드). /api/pricing 창구를 쓴다.
 //   이미 있는 품목의 코드는 고칠 수 없다 — 템플릿과 저장된 견적이 코드로 참조한다. 바꾸려면 새 품목을 만들고 템플릿에서 다시 고른다.
-const DEPLOYMENTS = [['ONPREM', '구축형(공통)'], ['ONPREM_LUMP', '구축형 일시불'], ['ONPREM_INSTALL', '구축형 분납'], ['SAAS', 'SaaS'], ['PCLOUD', 'Private Cloud']];
+const DEPLOYMENTS = [['ONPREM', '온프레미스(공통)'], ['ONPREM_LUMP', '온프레미스 일시불'], ['ONPREM_INSTALL', '온프레미스 분납'], ['SAAS', '퍼블릭 클라우드'], ['PCLOUD', '프라이빗 클라우드']];
 const PRICING_TYPES = [['FIXED', '고정'], ['DISCOUNT', '할인율'], ['BAND', '건수 밴드'], ['MM', '공수(M/M)']];
 
 // 탭마다 읽기·쓰기 창구. 기본은 마스터 관리 창구(/api/master/{type})
@@ -43,14 +43,14 @@ const onpremApi = {
 
 const TABS = [
   // SaaS 안에서 기본정보 | 가격 하위 탭으로 나눈다(2026-10-30 사용자 요청) — 버전 이력은 둘이 함께 쓴다
-  { key: 'saas', label: 'SaaS', custom: true },
+  { key: 'saas', label: '퍼블릭 클라우드', custom: true },
   {
-    key: 'onprem', label: 'On-premise', api: onpremApi, scoped: true,
+    key: 'onprem', label: '온프레미스', api: onpremApi, scoped: true,
     // 하위 탭 — 모듈(솔루션 · 3rd party) | 투입인력(개발인건비 — PM · 개발 · 기술지원). 구분(category)으로 나눈다(2026-11-02 사용자 요청)
     sub: {
       module: {
         label: '모듈',
-        note: '구축형 견적의 모듈과 금액입니다. 견적 작성 · 템플릿이 이 금액을 기준단가로 씁니다. 이미 있는 모듈의 코드는 고칠 수 없습니다.',
+        note: '온프레미스 견적의 모듈과 금액입니다. 견적 작성 · 템플릿이 이 금액을 기준단가로 씁니다. 이미 있는 모듈의 코드는 고칠 수 없습니다.',
         filter: (r) => r.category !== ROLE_CATEGORY && r.category !== DATASVC_CATEGORY && r.category !== MAINT_CATEGORY,
         fields: [
           { key: 'code', label: '코드', type: 'text', mono: true, required: true, unique: true, lockOnEdit: true, width: 170 },
@@ -97,7 +97,7 @@ const TABS = [
       },
       role: {
         label: '투입인력',
-        note: '구축형 견적의 투입인력(개발인건비)과 1 M/M 금액입니다. 이미 있는 투입인력의 코드는 고칠 수 없습니다.',
+        note: '온프레미스 견적의 투입인력(개발인건비)과 1 M/M 금액입니다. 이미 있는 투입인력의 코드는 고칠 수 없습니다.',
         filter: (r) => r.category === ROLE_CATEGORY,
         fields: [
           { key: 'code', label: '코드', type: 'text', mono: true, required: true, unique: true, lockOnEdit: true, width: 170 },
@@ -535,7 +535,7 @@ export async function renderPricing(root) {
   let saas = null; // { services, deleted, pick, info: { rows }, infoBase, policy: { current, history } }
   const toNum = (v) => (v === '' || v == null ? null : Number(v));
   const svcForm = (it) => ({ code: it.code || '', name: it.name || '', spec: it.spec || '', unit: it.unit || '', base_price: toNum(it.base_price), sort: toNum(it.sort) });
-  const rangeOf = (svc) => JSON.stringify(RANGE_KINDS.map(([k]) => svc.lists[k].map((r) => [r.min, r.max, r.price])));
+  const rangeOf = (svc) => JSON.stringify(RANGE_KINDS.map(([k]) => svc.lists[k].map((r) => [r.min, r.max, r.price, r.step ?? null, r.stepUnit ?? null])));
   const svcChanged = (svc) => svc.isNew || JSON.stringify(svc.form) !== JSON.stringify(svcForm(svc.orig)) || rangeOf(svc) !== svc.base;
   const infoJson = () => JSON.stringify(saas.info.rows.map((r) => [r.label, r.sub, r.desc, r.type, r.values]));
   // 행마다 상세 설명(desc) — 세부 항목이 무엇인지 쓰는 여러 줄 글. 서비스별 값이 아니라 그 행 하나에 하나(2026-10-30 사용자 요청)
@@ -602,7 +602,8 @@ export async function renderPricing(root) {
       const services = (r.items || []).filter((x) => x.pricing_type === 'BAND').map((it) => {
         const lists = { USER: [], COUNT: [] };
         for (const v of it.variants || []) {
-          (v.key === 'COUNT' ? lists.COUNT : lists.USER).push({ min: toNum(v.min_qty), max: toNum(v.max_qty), price: toNum(v.price), checked: false });
+          (v.key === 'COUNT' ? lists.COUNT : lists.USER).push({ min: toNum(v.min_qty), max: toNum(v.max_qty), price: toNum(v.price),
+            step: toNum(v.step_price), stepUnit: toNum(v.step_unit), checked: false });
         }
         const svc = { orig: it, form: svcForm(it), isNew: false, checked: false, lists };
         svc.base = rangeOf(svc);
@@ -707,7 +708,7 @@ export async function renderPricing(root) {
     });
     return h('div', { style: 'margin-top:16px' },
       h('div', { class: 'ss-detailbar', style: 'margin-top:0' },
-        h('span', { style: 'font-size:14px;font-weight:600;color:var(--ss-ink-1)' }, '▣ SaaS 정책 기본정보'),
+        h('span', { style: 'font-size:14px;font-weight:600;color:var(--ss-ink-1)' }, '▣ 퍼블릭 클라우드 정책 기본정보'),
         h('span', { class: 'ss-detailbar__note' }, '칸을 눌러 고칩니다. 형식이 금액인 행은 숫자만 받습니다. 글자 칸의 줄바꿈은 Enter.'),
         h('div', { class: 'ss-detailbar__spacer' }),
         h('button', { class: 'ss-btn ss-btn--gridrow', onclick: () => { const last = saas.info.rows[saas.info.rows.length - 1];
@@ -792,20 +793,26 @@ export async function renderPricing(root) {
     const tbody = h('tbody');
     const paint = () => {
       clear(tbody);
-      if (!list.length) { tbody.appendChild(h('tr', {}, h('td', { colspan: 5, class: 'ss-cell--empty' }, '구간이 없습니다. 행추가로 넣으세요.'))); return; }
+      if (!list.length) { tbody.appendChild(h('tr', {}, h('td', { colspan: 7, class: 'ss-cell--empty' }, '구간이 없습니다. 행추가로 넣으세요.'))); return; }
       for (const r of list) {
         const show = h('td', { style: 'color:var(--ss-ink-3)' });
         const sync = () => { show.textContent = r.min == null ? '' : r.max == null ? `${r.min}${unit} 이상` : r.max === r.min ? `${r.min}${unit}` : `${r.min}~${r.max}${unit}`; };
-        const cell = (key, money) => h('td', { class: 'ss-cell--input' },
-          numInput(r[key], (v) => { r[key] = toNum(v); sync(); }, { class: 'ss-cellinput', 'aria-label': key, style: money ? 'text-align:right' : 'text-align:center' }, !money));
+        const cell = (key, money) => {
+          const inp = numInput(r[key], (v) => { r[key] = toNum(v); sync(); }, { class: 'ss-cellinput', 'aria-label': key, style: money ? 'text-align:right' : 'text-align:center' }, !money);
+          if (key === 'max') inp.addEventListener('change', () => paint()); // 끝을 비우거나 채우면 추가 금액 칸이 바뀐다
+          return h('td', { class: 'ss-cell--input' }, inp);
+        };
+        // 추가 금액 · 단위(V20 step_price · V29 step_unit)는 끝을 비운 구간(○○ 이상)에만 — 예) 301명 이상, 20명마다 100,000
+        const dash = () => h('td', { style: 'text-align:center;color:var(--ss-ink-3)' }, '-');
         sync();
         tbody.appendChild(h('tr', {},
           h('td', {}, h('input', { type: 'checkbox', checked: r.checked, 'aria-label': '선택', onchange: (e) => { r.checked = e.target.checked; } })),
-          cell('min'), cell('max'), show, cell('price', true)));
+          cell('min'), cell('max'), show, cell('price', true),
+          r.max == null ? cell('stepUnit') : dash(), r.max == null ? cell('step', true) : dash()));
       }
     };
     paint();
-    const cols = [['선택', 60], [`시작 (${unit})`, 100], [`끝 (${unit})`, 100], ['구간', 130], ['월 금액 (원)', 160]];
+    const cols = [['선택', 60], [`시작 (${unit})`, 90], [`끝 (${unit})`, 90], ['구간', 120], ['월 금액 (원)', 130], [`추가 단위 (${unit})`, 100], ['추가 금액 (원)', 120]];
     const width = cols.reduce((x, [, w]) => x + w, 0);
     return h('div', { style: 'min-width:0' },
       h('div', { class: 'ss-detailbar', style: 'margin-top:0' },
@@ -814,7 +821,7 @@ export async function renderPricing(root) {
         h('button', { class: 'ss-btn ss-btn--gridrow', onclick: () => {
           // 다음 구간은 앞 구간 끝 + 1 에서 시작
           const last = list[list.length - 1];
-          list.push({ min: last ? (last.max != null ? last.max + 1 : null) : 1, max: null, price: null, checked: false });
+          list.push({ min: last ? (last.max != null ? last.max + 1 : null) : 1, max: null, price: null, step: null, stepUnit: null, checked: false });
           paint();
         } }, '행추가'),
         h('button', { class: 'ss-btn ss-btn--gridrow', onclick: () => {
@@ -910,7 +917,8 @@ export async function renderPricing(root) {
         const next = list[i + 1];
         if (next && (r.max == null || r.max >= next.min)) { toast(`${name} ${label}: ${r.min}${unit} 구간과 ${next.min}${unit} 구간이 겹칩니다.`, 'err'); return null; }
         variants.push({ key: k, label: r.max == null ? `${r.min}${unit} 이상` : r.max === r.min ? `${r.min}${unit}` : `${r.min}~${r.max}${unit}`,
-          min_qty: r.min, max_qty: r.max, price: r.price, sort: variants.length });
+          min_qty: r.min, max_qty: r.max, price: r.price,
+          step_price: r.max == null && r.step ? r.step : null, step_unit: r.max == null && r.step && r.stepUnit > 1 ? r.stepUnit : null, sort: variants.length });
       }
     }
     return variants;
@@ -923,13 +931,13 @@ export async function renderPricing(root) {
     return m ? `v${m[1]}.${Number(m[2]) + 1}` : 'v1.0';
   }
 
-  // 견적조건 — 조회만(2026-11-04 사용자 요청). 이 솔루션 SaaS 템플릿이 쓰는 견적조건 문구 세트의 문장을 그대로 보인다.
+  // 견적조건 — 조회만(2026-11-04 사용자 요청). 이 솔루션 퍼블릭 클라우드 템플릿이 쓰는 견적조건 문구 세트의 문장을 그대로 보인다.
   //   고치는 곳은 기준정보 > 견적조건 문구 한 곳 — 가격정책에는 견적조건을 저장하지 않는다(이원화하지 않는다)
   function condsCard() {
     const wrap = h('div', { style: 'margin-top:16px' },
       h('div', { class: 'ss-detailbar', style: 'margin-top:0' },
-        h('span', { style: 'font-size:14px;font-weight:600;color:var(--ss-ink-1);white-space:nowrap' }, '▣ SaaS 견적조건'),
-        h('span', { class: 'ss-detailbar__note' }, '조회만 합니다. 이 솔루션 SaaS 템플릿이 쓰는 견적조건 문구입니다. 문장은 기준정보 > 견적조건 문구에서 고칩니다.'),
+        h('span', { style: 'font-size:14px;font-weight:600;color:var(--ss-ink-1);white-space:nowrap' }, '▣ 퍼블릭 클라우드 견적조건'),
+        h('span', { class: 'ss-detailbar__note' }, '조회만 합니다. 이 솔루션 퍼블릭 클라우드 템플릿이 쓰는 견적조건 문구입니다. 문장은 기준정보 > 견적조건 문구에서 고칩니다.'),
         h('div', { class: 'ss-detailbar__spacer' }),
         h('button', { class: 'ss-btn ss-btn--gridrow', onclick: () => { location.hash = '#/conditions'; } }, '견적조건 문구에서 고치기')));
     const list = h('div', {}, h('div', { class: 'ss-cell--empty', style: 'padding:16px' }, '불러오는 중...'));
@@ -946,7 +954,7 @@ export async function renderPricing(root) {
           if (g) g.tpls.push(t); else groups.push({ code: t.condition_set || '', tpls: [t] });
         }
         clear(list);
-        if (!groups.length) { list.appendChild(h('div', { class: 'ss-cell--empty', style: 'padding:16px' }, '이 솔루션의 SaaS 템플릿이 없습니다.')); return; }
+        if (!groups.length) { list.appendChild(h('div', { class: 'ss-cell--empty', style: 'padding:16px' }, '이 솔루션의 퍼블릭 클라우드 템플릿이 없습니다.')); return; }
         for (const g of groups) {
           const set = sets.find((x) => x.code === g.code);
           const lines = ((set && set.lines) || []).map((t) => String(t || '').trim()).filter(Boolean);
@@ -1138,7 +1146,7 @@ export async function renderPricing(root) {
       title: '템플릿 변경 확인',
       body: h('div', { style: 'display:flex;flex-direction:column;gap:10px' },
         h('div', { style: 'font-size:12.5px;line-height:1.6;color:var(--ss-ink-2)' },
-          '바뀐 가격정책에 맞춰 바꿔야 하는 SaaS 템플릿입니다.', h('br'), '체크한 템플릿만 바꾸며, 이미 저장된 견적은 바뀌지 않습니다.'),
+          '바뀐 가격정책에 맞춰 바꿔야 하는 퍼블릭 클라우드 템플릿입니다.', h('br'), '체크한 템플릿만 바꾸며, 이미 저장된 견적은 바뀌지 않습니다.'),
         h('table', { class: 'ss-grid', style: 'width:100%;table-layout:fixed' },
           h('colgroup', {}, h('col', { style: 'width:60px' }), h('col', { style: 'width:240px' }), h('col', {})),
           h('thead', {}, h('tr', {}, h('th', {}, '반영'), h('th', {}, '템플릿'), h('th', {}, '바뀌는 내용'))),
@@ -1185,7 +1193,7 @@ export async function renderPricing(root) {
       h('td', {}, v.note || ''),
       h('td', {}, h('button', { class: 'ss-btn ss-btn--gridrow', onclick: () => showVersion(v.id, view) }, '보기'))));
     const m = openModal({
-      title: `가격정책 이력 — ${solName()} SaaS`,
+      title: `가격정책 이력 — ${solName()} 퍼블릭 클라우드`,
       body: h('div', { style: 'max-height:70vh;overflow:auto' },
         list.length ? h('table', { class: 'ss-grid' },
           h('thead', {}, h('tr', {}, ...['버전', '수정일시', '수정자', '변경 내용', ''].map((t) => h('th', {}, t)))),
