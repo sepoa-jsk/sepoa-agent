@@ -38,7 +38,7 @@ import kr.co.sepoasoft.quote.web.auth.AccessInterceptor;
  * 전자인장 솔루션 날인요청 인터페이스(날인요청_인터페이스명세서 ver1.1 · ExternalReqSeal/doCreate)로 보내고,
  * 돌려받은 ACCESS_LINK 를 화면에 넘긴다 — 화면은 그 주소로 인장시스템 신청 화면을 연다.
  *
- * <p>multipart/form-data: request(JSON) · seal_001(견적서 PDF, 표지 포함) · attach_001…(견적 첨부파일).
+ * <p>multipart/form-data: REQ_SEAL_INFO(JSON, 명세 ver1.4) · seal_001(견적서 PDF, 표지 포함) · attach_001…(견적 첨부파일).
  * 화면 값 → 인터페이스 코드: 인감구분 사용인감 U / 법인인감 C · 전자 ELEC / 실물 REAL ·
  * 날인용도 → 용도관리번호(명세서 '용도' 시트) · 인감명 → 인감 관리 번호.
  * 주소 · 회사코드는 설정으로(SEAL_API_URL — 기본은 개발 서버). 요청자 ID 는 SEAL_USER_ID 가 있으면 그 값, 없으면 메일 주소 @ 앞.
@@ -68,18 +68,21 @@ public class SealController {
     private final String houseCode;
     private final String companyCode;
     private final String userId;
-    private final String posUnit; // 자동 날인 위치 단위 — px(기본, PDF 좌표) · percent
-    private final boolean v13; // 날인요청 형식 — SEAL_FORMAT=1.3 이면 명세 ver1.3(SEAL 묶음 · 자동 날인 위치)
+    private final String posUnit; // 자동 날인 위치 단위 — percent(기본, 명세 ver1.4: 쪽 대비 %) · px(PDF 좌표)
+    private final float sealSize; // 인감 크기(pt) — 좌상단 자리를 잴 때 쓴다
+    private final boolean sealObj; // 날인요청 형식 — 기본 ver1.4(SEAL 묶음 · 자동 날인 위치 배열). SEAL_FORMAT=1.0 이면 예전(인감 번호만)
 
     public SealController(QuoteLoader loader, QuoteHtml html, QuotePdf pdf, JdbcTemplate jdbc, ObjectMapper json,
             @Value("${SEAL_API_URL:https://sepoa-seal-sp.sepoa.co.kr/SepoaAPI/ExternalReqSeal/doCreate}") String url,
             @Value("${SEAL_HOUSE_CODE:024}") String houseCode,
             @Value("${SEAL_COMPANY_CODE:1000}") String companyCode,
             @Value("${SEAL_USER_ID:}") String userId,
-            @Value("${SEAL_FORMAT:1.0}") String format,
-            @Value("${SEAL_POS_UNIT:px}") String posUnit) {
+            @Value("${SEAL_FORMAT:1.4}") String format,
+            @Value("${SEAL_POS_UNIT:percent}") String posUnit,
+            @Value("${SEAL_SIZE:40}") float sealSize) {
         this.posUnit = posUnit.trim();
-        this.v13 = "1.3".equals(format.trim());
+        this.sealSize = sealSize;
+        this.sealObj = !"1.0".equals(format.trim());
         this.loader = loader;
         this.html = html;
         this.pdf = pdf;
@@ -141,16 +144,15 @@ public class SealController {
         info.put("DETAILED_EXPLANATION", str(b.get("detail")));
         Map<String, Object> seal = new LinkedHashMap<>();
         seal.put("SEAL_SUBJECT", docName.replaceFirst("(?i)\\.pdf$", ""));
-        // ver1.3 — 인감 관리 번호는 SEAL 객체 안으로 옮겨졌다.
+        // ver1.3~ — 인감 관리 번호는 SEAL 객체 안으로 옮겨졌다.
         //   자동 날인 위치(AUTO_SEAL_POSITION) — 견적서 PDF 의 대표이사 이름 바로 오른쪽(2026-11-20 사용자 요청).
+        //   ver1.4(2026-11-22): 위치는 배열 [{PAGE, X, Y}], X · Y 는 인감 좌상단의 쪽 대비 % 좌표.
         //   하위 항목(PAGE · X · Y)은 모두 있어야 해서, 자리를 못 찾으면 위치 없이 보낸다
-        //   2026-11-20 개발 서버는 ver1.3 형식(SEAL · 위치 포함)을 "인장을 선택해주세요"로 거절한다(새 견적 161 로 확인).
-        //   그래서 설정 SEAL_FORMAT 이 1.3 일 때만 새 형식으로 보내고, 그 전에는 예전 자리(위치 없음)로 보낸다
-        if (v13) {
+        if (sealObj) {
             Map<String, Object> sealInfo = new LinkedHashMap<>();
             sealInfo.put("SEAL_MANAGER_NUMBER", sealNo);
-            Map<String, String> pos = SealPosition.find(pdfBytes, str(html.settings().getOrDefault("supplier_ceo", "이 희 림")), posUnit);
-            if (pos != null) sealInfo.put("AUTO_SEAL_POSITION", pos);
+            Map<String, String> pos = SealPosition.find(pdfBytes, str(html.settings().getOrDefault("supplier_ceo", "이 희 림")), posUnit, sealSize);
+            if (pos != null) sealInfo.put("AUTO_SEAL_POSITION", List.of(pos));
             log.info("seal position quote={} pos={}", id, pos);
             seal.put("SEAL", sealInfo);
         } else {
@@ -169,7 +171,7 @@ public class SealController {
         Multipart mp = new Multipart();
         try {
             String reqJson = json.writeValueAsString(request);
-            mp.json("request", reqJson);
+            mp.json("REQ_SEAL_INFO", reqJson); // 파트 이름 — ver1.4 에서 request → REQ_SEAL_INFO
             // 보낸 내용 확인용(2026-11-20) — 상세설명 HTML 은 길어서 빼고 남긴다
             Map<String, Object> shown = new LinkedHashMap<>(request);
             Map<String, Object> shownInfo = new LinkedHashMap<>(info);
@@ -221,7 +223,9 @@ public class SealController {
         } catch (Exception e) {
             throw new ApiException(HttpStatus.BAD_GATEWAY, "SEAL_RESPONSE", "인장시스템 응답을 읽지 못했습니다.");
         }
+        // ver1.4 — result 가 배열 [{DOC_NUMBER, ACCESS_LINK}], message 는 맨 위. 예전(객체)도 읽는다
         JsonNode result = node.path("result");
+        if (result.isArray()) result = result.path(0);
         String link = result.path("ACCESS_LINK").asText("");
         String message = result.path("message").asText(node.path("message").asText("")); // 실패 응답은 message 가 맨 위에 온다
         if (!"true".equalsIgnoreCase(node.path("flag").asText()) || link.isBlank()) {
@@ -313,7 +317,8 @@ public class SealController {
                     HttpRequest.newBuilder(URI.create(detailUrl)).timeout(Duration.ofSeconds(10)).header("Accept", "application/json").GET().build(),
                     HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
             JsonNode node = json.readTree(r.body() == null ? "" : r.body());
-            String now = node.path("result").path("document").path("SM_STATUS").asText("");
+            JsonNode res = node.path("result"); // ver1.4 — result 가 배열 [{… SM_STATUS …}]. 예전은 result.document
+            String now = (res.isArray() ? res.path(0) : res.path("document")).path("SM_STATUS").asText("");
             if (r.statusCode() / 100 == 2 && "true".equalsIgnoreCase(node.path("flag").asText()) && !now.isBlank()) {
                 if (!now.equals(code)) {
                     try {
