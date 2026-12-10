@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "quote-java",
+      "runtimeExecutable": "E:\\Project\\apps\\sepoa-agent\\apps\\quote\\mvnw.cmd",
+      "runtimeArgs": ["-f", "E:\\Project\\apps\\sepoa-agent\\apps\\quote\\pom.xml", "spring-boot:run"],
+      "port": 3200
+    }
+  ]
+}

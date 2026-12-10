@@ -1,0 +1,20 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(node --test:*)",
+      "Bash(node --check:*)",
+      "PowerShell(node --test:*)",
+      "PowerShell(node --check:*)",
+      "Bash(*mvnw.cmd -q -f * resources:resources)",
+      "Bash(*mvnw.cmd -q -f * test)",
+      "PowerShell(*mvnw.cmd -q -f * resources:resources)",
+      "PowerShell(*mvnw.cmd -q -f * test)",
+      "mcp__Claude_Browser__preview_list",
+      "mcp__Claude_Browser__preview_logs",
+      "mcp__Claude_Browser__get_page_text",
+      "mcp__Claude_Browser__read_page",
+      "mcp__Claude_Browser__read_console_messages",
+      "mcp__Claude_Browser__tabs_context"
+    ]
+  }
+}
