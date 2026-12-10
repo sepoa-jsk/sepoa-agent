@@ -33,6 +33,9 @@ const itemApi = {
 const ROLE_CATEGORY = '개발인건비';
 const DATASVC_CATEGORY = '데이터서비스';
 const MAINT_CATEGORY = '유지보수'; // 온프레미스 유지보수(솔루션 · 운영), 2026-11-04 // 데이터서비스 컴포넌트(경비관리 온프레미스, 2026-11-04)
+// 투입인력 탭의 직무 고르기 — 협회노임단가(사용 중인 연도)의 직무. 화면을 열 때 채운다(renderPricing)
+const LABOR_ROLE_OPTS = [['', '(연결 안 함)']];
+const RATE_CATEGORIES =['회사 추가', '서버 구성']; // 회사추가 · 이중화 요율 정책(2026-12-07) — 모듈 탭에서 빼 따로 모은다
 // On-premise 탭 — 구축형(공통 · 일시불 · 분납) 품목만
 const onpremApi = {
   list: (st) => api.pricing(st.solution).then((r) => (r.items || []).filter((x) => String(x.deployment).startsWith('ONPREM'))),
@@ -51,7 +54,7 @@ const TABS = [
       module: {
         label: '모듈',
         note: '온프레미스 견적의 모듈과 금액입니다. 견적 작성 · 템플릿이 이 금액을 기준단가로 씁니다. 이미 있는 모듈의 코드는 고칠 수 없습니다.',
-        filter: (r) => r.category !== ROLE_CATEGORY && r.category !== DATASVC_CATEGORY && r.category !== MAINT_CATEGORY,
+        filter: (r) => r.category !== ROLE_CATEGORY && r.category !== DATASVC_CATEGORY && r.category !== MAINT_CATEGORY && !RATE_CATEGORIES.includes(r.category),
         fields: [
           { key: 'code', label: '코드', type: 'text', mono: true, required: true, unique: true, lockOnEdit: true, width: 170 },
           // 구축형태 칸은 두지 않는다(2026-11-02 사용자 요청) — 모듈은 구축형(공통) 하나로 쓴다
@@ -61,8 +64,26 @@ const TABS = [
           { key: 'base_price', label: '금액 (원)', type: 'money', width: 150 },
           { key: 'sort', label: '정렬', type: 'number', width: 70 },
         ],
+        classPrice: true, // 표 아래에 AI Platform 기업구분별 금액(읽기 전용)
         defaults: () => ({ category: '솔루션' }),
         injectOnCreate: { deployment: 'ONPREM', pricing_type: 'FIXED', qty_default: 1 },
+      },
+      // 회사추가 · 이중화 — 모듈이 아니라 솔루션 공급가에 요율을 곱하는 정책(2026-12-07 사용자 요청: 모듈 탭에서 분리, 솔루션별로 관리).
+      //   견적 작성은 코드 끝자리(_ONP_ADD_SAME · _ONP_ADD_SEP · _ONP_HA)로 요율 품목을 알아본다(step3-config.js isPctItem)
+      rate: {
+        label: '회사추가·이중화',
+        note: '솔루션 공급가에 요율을 곱해 금액을 정하는 정책입니다(회사추가는 회사 수만큼). 코드가 _ONP_ADD_SAME · _ONP_ADD_SEP · _ONP_HA 로 끝나야 견적에서 요율로 계산됩니다.',
+        filter: (r) => RATE_CATEGORIES.includes(r.category),
+        fields: [
+          { key: 'code', label: '코드', type: 'text', mono: true, required: true, unique: true, lockOnEdit: true, width: 190 },
+          { key: 'category', label: '구분', type: 'select', options: RATE_CATEGORIES.map((c) => [c, c]), required: true, width: 120 },
+          { key: 'name', label: '정책', type: 'text', required: true, width: 220 },
+          { key: 'spec', label: '설명', type: 'text', width: 380 },
+          { key: 'base_price', label: '요율 (%)', type: 'money', width: 110 },
+          { key: 'sort', label: '정렬', type: 'number', width: 70 },
+        ],
+        defaults: () => ({ category: RATE_CATEGORIES[0] }),
+        injectOnCreate: { deployment: 'ONPREM', pricing_type: 'FIXED', unit: '%', qty_default: 1 },
       },
       // 데이터서비스 — 경비관리 컴포넌트(월 사용료, 회사 수 · 건수 구간). 구분 '데이터서비스'(2026-11-04 사용자 요청: 모듈 옆 탭)
       datasvc: {
@@ -97,13 +118,16 @@ const TABS = [
       },
       role: {
         label: '투입인력',
-        note: '온프레미스 견적의 투입인력(개발인건비)과 1 M/M 금액입니다. 이미 있는 투입인력의 코드는 고칠 수 없습니다.',
+        // 역할 · 세부역할은 솔루션마다 다르다(2026-12-07 사용자 요청). 직무를 이어 두면 견적 작성에서 그 직무를 고를 때
+        //   역할(견적서의 역할 칸) · 세부역할(업무 칸)을 함께 채운다. 직무 = 협회노임단가의 직무 코드(labor_role_code)
+        note: '온프레미스 견적의 투입인력(개발인건비)입니다. 직무를 이어 두면 견적 작성에서 그 직무를 고를 때 역할 · 세부역할이 함께 들어갑니다. 견적의 기준단가는 협회노임단가의 회사 기준단가를 씁니다.',
         filter: (r) => r.category === ROLE_CATEGORY,
         fields: [
           { key: 'code', label: '코드', type: 'text', mono: true, required: true, unique: true, lockOnEdit: true, width: 170 },
           // 구축형태 칸은 두지 않는다(2026-11-02 사용자 요청) — 투입인력은 구축형(공통) 하나로 쓴다
-          { key: 'name', label: '투입인력', type: 'text', required: true, width: 220 },
-          { key: 'spec', label: '설명', type: 'text', width: 320 },
+          { key: 'name', label: '역할', type: 'text', required: true, width: 220 },
+          { key: 'labor_role_code', label: '직무 (노임단가)', type: 'select', options: LABOR_ROLE_OPTS, width: 190 },
+          { key: 'spec', label: '세부역할', type: 'text', width: 380 },
           { key: 'base_price', label: '금액 1 M/M (원)', type: 'money', width: 150 },
           { key: 'sort', label: '정렬', type: 'number', width: 70 },
         ],
@@ -147,6 +171,10 @@ const TABS = [
 export async function renderPricing(root) {
   const master = await store.getMaster();
   const solutions = master.solutions || [];
+  try {
+    const rates = (await api.laborRates()).rates || [];
+    LABOR_ROLE_OPTS.splice(1, LABOR_ROLE_OPTS.length, ...rates.map((r) => [r.role_code, r.grade ? `${r.role_name} (${r.grade})` : r.role_name]));
+  } catch { /* 못 받으면 '(연결 안 함)'만 — 이미 이어 둔 값은 그대로 보인다 */ }
   const defaultSolution = solutions.find((s) => s.code === 'PROCURE')?.code || solutions[0]?.code || '';
 
   const state = { tab: TABS[0].key, sub: 'module', solution: defaultSolution, deployment: '' };
@@ -157,10 +185,12 @@ export async function renderPricing(root) {
   let seq = 0;
   let tbody, headCells = [];
   let rangeBox = null, pickRow = null; // 데이터서비스 — 구간표 자리 · 고른 행
+  let classBox = null; // 모듈 — AI Platform 기업구분별 금액 자리
+  let classEdits = []; // 그 표의 금액 칸 — [{ id(적용율 행), label, base(), orig, amount }]
 
   // 하위 탭이 있는 탭(On-premise)은 고른 하위 탭의 칸 · 안내 · 거르기를 합쳐 쓴다
   const current = () => { const t = TABS.find((x) => x.key === state.tab); return t.sub ? { ...t, ...t.sub[state.sub] } : t; };
-  const isDirty = () => (current().custom ? saasDirty() : deleted.length > 0 || rows.some((r) => r.isNew || changed(r)));
+  const isDirty = () => (current().custom ? saasDirty() : deleted.length > 0 || rows.some((r) => r.isNew || changed(r)) || classChanged().length > 0);
 
   // 저장 안 한 변경이 있어도 막지 않는다 — 알리기만 하고 누른 곳으로 간다(변경은 버린다). 2026-10-30 사용자 요청
   const warnUnsaved = () => { if (isDirty()) toast('저장하지 않은 변경은 반영되지 않았습니다.', 'err'); };
@@ -259,8 +289,9 @@ export async function renderPricing(root) {
           class: 'is-sortable' + (f.required ? ' req' : ''), title: '눌러서 정렬', onclick: () => toggleSort(f),
         }, f.label, h('span', { class: 'ss-sortmark' })))))),
       tbody);
-    pane.appendChild(h('div', { class: 'ss-gridwrap' + (t.ranges ? '' : ' ss-gridwrap--fill'), style: t.note ? 'margin-top:8px' : 'margin-top:12px' }, table));
+    pane.appendChild(h('div', { class: 'ss-gridwrap' + (t.ranges || t.classPrice ? '' : ' ss-gridwrap--fill'), style: t.note ? 'margin-top:8px' : 'margin-top:12px' }, table));
     rangeBox = t.ranges ? pane.appendChild(h('div', { style: 'margin-top:16px' })) : null;
+    classBox = t.classPrice ? pane.appendChild(h('div', { style: 'margin-top:20px' })) : null;
     resizableColumns(table, `quote2:pricing-cols:${t.key}${t.sub ? '-' + state.sub : ''}`);
     load();
   }
@@ -279,8 +310,61 @@ export async function renderPricing(root) {
       if (t.ranges) { rows.forEach((r) => { r.ranges = rangesOf(r.orig.variants); r.rangeBase = JSON.stringify(r.ranges); }); pickRow = rows[0] || null; }
       applySort();
       paintRows();
+      if (t.classPrice) paintClassPrice();
     } catch (err) {
       clear(tbody).appendChild(emptyRow(err.message));
+    }
+  }
+
+  // AI Platform 기업구분별 금액(2026-12-07 사용자 요청) — 모듈 표에는 List Price 한 줄뿐이라, 견적에 실제로 들어가는 금액을 아래에 보인다.
+  //   금액 = 기준단가 × 기준단가 적용율('AI Platform'). 견적 작성 3단계와 같은 규칙: 이 솔루션 전용 줄이 있으면 그것을, 없으면 공통 줄.
+  //   금액은 여기서 고친다(2026-12-07 사용자 요청) — [저장]하면 금액 ÷ 기준단가를 적용율로 바꿔 기준단가 적용율(sq_nego_rates)에 쓴다.
+  //   금액을 따로 두지 않으므로 기준정보 > 기준단가 적용율 화면과 값이 어긋나지 않는다. 적용율은 0.1% 단위라 그 단위로 떨어지는 금액만 받는다.
+  //   전 솔루션 공통 줄(솔루션 칸이 빈 줄)을 쓰는 솔루션은 읽기 전용 — 여기서 고치면 다른 솔루션 금액까지 바뀐다
+  const classRate = (e) => Math.round((e.amount / e.base()) * 1000) / 1000;
+  const classChanged = () => classEdits.filter((e) => e.amount !== e.orig);
+  async function paintClassPrice() {
+    const box = classBox;
+    classEdits = [];
+    if (!box) return;
+    clear(box);
+    const aiRows = rows.filter((r) => /_ONP_AI$/.test(String(r.orig.code || '')));
+    if (!aiRows.length) return;
+    let rates;
+    try { rates = ((await api.masterList('nego_rates')).rows || []).filter((x) => x.target === 'AI' && x.active !== 0); } catch { return; }
+    if (box !== classBox) return; // 그 사이 다른 탭으로 갔다
+    const own = rates.filter((x) => x.solution === state.solution);
+    const list = (own.length ? own : rates.filter((x) => !x.solution)).sort((a, b) => Number(a.sort) - Number(b.sort));
+    if (!list.length) return;
+    const classes = (master.company_classes || master.companyClasses || []).filter((c) => c.active !== 0 && c.solution === state.solution && String(c.deployment).startsWith('ONPREM'));
+    const label = (key) => classes.find((c) => c.key === key)?.label || key;
+    const widths = [170, 220, 150, 110, 150];
+    const editable = own.length > 0 && aiRows.length === 1; // 적용율 한 줄이 품목 하나의 금액일 때만
+    for (const r of aiRows) {
+      const base = Number(r.orig.base_price) || 0;
+      const amountCell = (x) => {
+        const amount = Math.round(base * Number(x.rate));
+        if (!editable || !(base > 0)) return h('td', { style: 'text-align:right;font-weight:600' }, comma(amount));
+        const e = { id: x.id, label: label(x.company_key), base: () => Number(r.form.base_price) || 0, orig: amount, amount };
+        classEdits.push(e);
+        return h('td', { class: 'ss-cell--input' }, numInput(amount, (v) => { e.amount = v === '' || v == null ? null : Number(v); },
+          { class: 'ss-cellinput', 'aria-label': `${e.label} 금액`, style: 'text-align:right;font-weight:600;padding:4px 10px' }));
+      };
+      box.appendChild(h('div', { class: 'ss-detailbar', style: 'margin-top:0' },
+        h('span', { style: 'font-size:14px;font-weight:600;color:var(--ss-ink-1);white-space:nowrap' }, `▣ ${r.orig.name} — 기업구분별 금액`),
+        h('span', { class: 'ss-detailbar__note' }, editable
+          ? '견적에 들어가는 금액입니다(일반 할인율은 더하지 않습니다). 금액을 고치고 [저장]하면 기준단가 적용율(AI Platform)이 함께 바뀝니다.'
+          : '견적에 들어가는 금액입니다(기준단가 × 적용율, 일반 할인율은 더하지 않습니다). 비율은 기준정보 > 기준단가 적용율의 AI Platform 줄에서 고칩니다.')));
+      box.appendChild(h('div', { class: 'ss-gridwrap', style: 'margin-top:8px;width:fit-content;max-width:100%;overflow:auto' },
+        h('table', { class: 'ss-grid ss-grid--sized', style: `width:${widths.reduce((s, w) => s + w, 0)}px` },
+          h('colgroup', {}, ...widths.map((w) => h('col', { style: `width:${w}px` }))),
+          h('thead', {}, h('tr', {}, h('th', {}, '코드'), h('th', {}, '기업구분'), h('th', {}, '기준단가 (원)'), h('th', {}, '적용율'), h('th', {}, '금액 (원)'))),
+          h('tbody', {}, ...list.map((x) => h('tr', {},
+            h('td', { style: 'text-align:center' }, r.orig.code),
+            h('td', { style: 'text-align:center' }, label(x.company_key)),
+            h('td', { style: 'text-align:right' }, comma(base)),
+            h('td', { style: 'text-align:center' }, `${Math.round(Number(x.rate) * 1000) / 10}%`),
+            amountCell(x)))))));
     }
   }
 
@@ -485,7 +569,16 @@ export async function renderPricing(root) {
     const t = current();
     const creates = rows.filter((r) => r.isNew);
     const updates = rows.filter((r) => !r.isNew && changed(r));
-    if (!creates.length && !updates.length && !deleted.length) return toast('변경된 내용이 없습니다.', 'ok');
+    // 기업구분별 금액(AI Platform) — 금액 ÷ 기준단가 = 적용율(0.1% 단위). 그 단위로 떨어지지 않으면 가까운 금액을 알리고 멈춘다
+    const classTodo = t.classPrice ? classChanged() : [];
+    for (const e of classTodo) {
+      const base = e.base();
+      if (e.amount == null || e.amount < 0 || !(base > 0)) return toast(`${e.label}: 금액과 기준단가를 확인하세요.`, 'err');
+      if (e.amount > base) return toast(`${e.label}: 금액이 기준단가(${comma(base)}원)보다 큽니다.`, 'err');
+      const near = Math.round(base * classRate(e));
+      if (near !== e.amount) return toast(`${e.label}: 적용율은 0.1% 단위입니다. 가까운 금액은 ${comma(near)}원입니다.`, 'err');
+    }
+    if (!creates.length && !updates.length && !deleted.length && !classTodo.length) return toast('변경된 내용이 없습니다.', 'ok');
     for (const r of [...creates, ...updates]) {
       const { missing } = payloadOf(t, r.form, r.isNew);
       if (missing) return toast(`필수 항목을 확인하세요: ${missing}`, 'err');
@@ -511,6 +604,7 @@ export async function renderPricing(root) {
       };
       for (const r of creates) { await io.create(withRanges(r, payloadOf(t, r.form, true).payload)); done++; }
       for (const r of updates) { await io.update(r.orig.id, withRanges(r, payloadOf(t, r.form, false).payload)); done++; }
+      for (const e of classTodo) { await api.masterUpdate('nego_rates', e.id, { rate: classRate(e) }); done++; }
       toast(`저장되었습니다. (${done}건)`, 'ok');
       store.master = null; // 견적 작성 화면이 새 단가를 다시 받게
     } catch (err) {
@@ -563,11 +657,34 @@ export async function renderPricing(root) {
   // 모듈(2026-11-04 사용자 요청) — 서비스 이용료에 묶이는 기능 묶음. 견적 작성에서 체크로 골라 서비스 비용 블록의 줄이 된다.
   //   품목(sq_price_items, 분류 '모듈')에는 이름 · 세부기능 · 기준단가, 정책 내용(content.modules)에는 금액 방식과 서비스별 기본 포함
   //   금액 방식 — BUNDLE 서비스 이용료에 포함(금액 없음, 이용료 줄과 묶음) | PRICED 별도 금액(기준단가) | OPTION 옵션(금액 없음, 기본 미포함)
+  //   구간별 금액(TIERED, 2026-12-07 사용자 요청) — 고른 요금 구간이 몇 번째인지(1 · 2 · 3…)에 따라 월 금액이 다르다. 예) AI: 1구간 10만 / 2~3구간 20만
+  //     구간표는 그 품목의 variants(key TIER, min_qty~max_qty = 구간 차수)에 둔다 — 견적 작성 3단계 applyTier 가 읽는다.
+  //     정책 내용(content.modules)의 mode 는 PRICED 로 남긴다(견적 작성 · 템플릿이 PRICED 로 금액 있는 모듈을 알아본다). 기준단가 = 첫 구간 금액
   const MODULE_CAT = '모듈';
-  const MODULE_MODES = [['BUNDLE', '이용료에 포함'], ['PRICED', '별도 금액'], ['OPTION', '옵션(금액 없음)']];
+  const MODULE_MODES = [['BUNDLE', '이용료에 포함'], ['PRICED', '별도 금액'], ['TIERED', '구간별 금액'], ['OPTION', '옵션(금액 없음)']];
+  const hasPrice = (m) => m.mode === 'PRICED' || m.mode === 'TIERED';
+  const policyMode = (m) => (m.mode === 'TIERED' ? 'PRICED' : m.mode);
+  const sortedTiers = (m) => [...m.tiers].sort((a, b) => (a.min ?? 0) - (b.min ?? 0));
+  const tierLabel = (r) => (r.min == null ? '' : r.max == null ? `${r.min}구간 이상` : r.max === r.min ? `${r.min}구간` : `${r.min}~${r.max}구간`);
+  const tierJson = (m) => JSON.stringify(m.mode === 'TIERED' ? sortedTiers(m).map((r) => [r.min, r.max, r.price]) : []);
+  const modPrice = (m) => (m.mode === 'TIERED' ? sortedTiers(m)[0]?.price ?? 0 : m.mode === 'PRICED' ? m.form.base_price ?? 0 : 0);
   const modForm = (it) => ({ code: it.code || '', name: it.name || '', spec: it.spec || '', base_price: toNum(it.base_price), sort: toNum(it.sort) });
-  const modJson = () => JSON.stringify(saas.modules.map((m) => [m.form, m.mode, [...m.services].sort()]));
-  const modChanged = (m) => m.isNew || JSON.stringify(m.form) !== JSON.stringify(modForm(m.orig));
+  const modJson = () => JSON.stringify(saas.modules.map((m) => [m.form, m.mode, [...m.services].sort(), tierJson(m)]));
+  const modChanged = (m) => m.isNew || JSON.stringify(m.form) !== JSON.stringify(modForm(m.orig)) || tierJson(m) !== m.tierBase;
+  // 구간 → variants(TIER). 잘못된 구간은 모듈 이름과 함께 알리고 null
+  function tierVariants(m) {
+    const list = sortedTiers(m);
+    const name = m.form.name || m.form.code;
+    if (!list.length) { toast(`${name}: 구간별 금액의 구간을 넣으세요.`, 'err'); return null; }
+    for (let i = 0; i < list.length; i++) {
+      const r = list[i];
+      if (r.min == null || r.min < 1 || r.price == null) { toast(`${name} ${i + 1}번째 구간: 시작(1 이상)과 월 금액을 넣으세요.`, 'err'); return null; }
+      if (r.max != null && r.max < r.min) { toast(`${name} ${r.min}구간: 끝이 시작보다 작습니다.`, 'err'); return null; }
+      const next = list[i + 1];
+      if (next && (r.max == null || r.max >= next.min)) { toast(`${name}: ${r.min}구간과 ${next.min}구간이 겹칩니다.`, 'err'); return null; }
+    }
+    return list.map((r, i) => ({ key: 'TIER', label: tierLabel(r), min_qty: r.min, max_qty: r.max, price: r.price, sort: i }));
+  }
   const saasDirty = () => !!saas && (saas.deleted.length > 0 || saas.services.some(svcChanged) || infoJson() !== saas.infoBase
     || saas.modDeleted.length > 0 || modJson() !== saas.modBase);
   // 서비스 코드 채번(2026-11-03 사용자 요청) — 솔루션 접두어 + _SAAS_S + 두 자리 순번. 예) ESEAL_SAAS_S01 · PRO_SAAS_S03
@@ -619,8 +736,13 @@ export async function renderPricing(root) {
       const modMeta = Object.fromEntries((content.modules || []).map((m) => [m.code, m]));
       const modules = (r.items || []).filter((x) => x.category === MODULE_CAT && x.pricing_type !== 'BAND').map((it) => {
         const meta = modMeta[it.code] || {};
-        return { orig: it, form: modForm(it), isNew: false, checked: false,
-          mode: MODULE_MODES.some(([k]) => k === meta.mode) ? meta.mode : 'BUNDLE', services: new Set(meta.services || []) };
+        const tiers = (it.variants || []).filter((v) => v.key === 'TIER')
+          .map((v) => ({ min: toNum(v.min_qty), max: toNum(v.max_qty), price: toNum(v.price), checked: false }));
+        const mode = MODULE_MODES.some(([k]) => k === meta.mode) ? meta.mode : 'BUNDLE';
+        const m = { orig: it, form: modForm(it), isNew: false, checked: false,
+          mode: mode === 'PRICED' && tiers.length ? 'TIERED' : mode, services: new Set(meta.services || []), tiers };
+        m.tierBase = tierJson(m);
+        return m;
       });
       saas = { services, deleted: [], pick: services[0] || null, info: { rows: sortInfo(rows) }, policy, modules, modDeleted: [] };
       saas.infoBase = infoJson();
@@ -853,8 +975,9 @@ export async function renderPricing(root) {
     if (!saas.modules.length) tbody.appendChild(h('tr', {}, h('td', { colspan: 7 + svcs.length, class: 'ss-cell--empty' }, '모듈이 없습니다. 행추가로 넣으세요 (예: Easy Sourcing™).')));
     for (const m of saas.modules) {
       const priced = m.mode === 'PRICED';
+      const tiered = m.mode === 'TIERED';
       const price = numInput(priced ? m.form.base_price ?? '' : '', (v) => { m.form.base_price = toNum(v); },
-        { class: 'ss-cellinput', 'aria-label': '기준단가', style: 'text-align:right;padding:4px 10px', placeholder: priced ? '' : '-' });
+        { class: 'ss-cellinput', 'aria-label': '기준단가', style: 'text-align:right;padding:4px 10px', placeholder: priced ? '' : tiered ? '아래 구간표' : '-' });
       price.disabled = !priced;
       tbody.appendChild(h('tr', { class: m.isNew ? 'is-new' : '' },
         h('td', {}, h('input', { type: 'checkbox', checked: m.checked, 'aria-label': '선택', onchange: (e) => { m.checked = e.target.checked; } })),
@@ -865,8 +988,11 @@ export async function renderPricing(root) {
         area(m, 'spec', '세부기능 (줄바꿈은 Enter)'),
         h('td', { class: 'ss-cell--input' }, h('select', { class: 'ss-cellinput', 'aria-label': '금액 방식', style: 'text-align:center',
           onchange: (e) => {
+            const was = m.form.base_price;
             m.mode = e.target.value;
             if (m.mode !== 'PRICED') m.form.base_price = 0;
+            // 구간별 금액으로 바꾸면 쓰던 기준단가를 1구간 금액으로 옮겨 시작한다
+            if (m.mode === 'TIERED' && !m.tiers.length) m.tiers.push({ min: 1, max: 1, price: was || null, checked: false }, { min: 2, max: null, price: null, checked: false });
             if (m.mode === 'OPTION') m.services.clear(); // 옵션은 기본 포함 없이 골라서 넣는다
             paintSaasBody();
           } }, ...MODULE_MODES.map(([k, l]) => h('option', { value: k, selected: k === m.mode }, l)))),
@@ -886,7 +1012,7 @@ export async function renderPricing(root) {
         h('div', { class: 'ss-detailbar__spacer' }),
         h('button', { class: 'ss-btn ss-btn--gridrow', onclick: () => {
           saas.modules.push({ orig: null, form: { code: nextModCode(), name: '', spec: '', base_price: 0, sort: saas.modules.length + 1 },
-            isNew: true, checked: false, mode: 'BUNDLE', services: new Set() });
+            isNew: true, checked: false, mode: 'BUNDLE', services: new Set(), tiers: [], tierBase: '[]' });
           paintSaasBody();
         } }, '행추가'),
         h('button', { class: 'ss-btn ss-btn--gridrow', onclick: () => {
@@ -901,7 +1027,54 @@ export async function renderPricing(root) {
           h('colgroup', {}, ...widths.map((w) => h('col', { style: `width:${w}px` }))),
           h('thead', {}, h('tr', {}, h('th', { 'data-fixed': '' }, '선택'), h('th', {}, '코드'), h('th', {}, '모듈'), h('th', {}, '세부기능'),
             h('th', {}, '금액 방식'), h('th', {}, '기준단가(월)'), h('th', {}, '정렬'), ...svcs.map((svc) => h('th', {}, shortName(svc))))),
-          tbody), 'module')));
+          tbody), 'module')),
+      // 구간별 금액 모듈마다 구간표 — 견적에서 고른 요금 구간의 차수로 월 금액을 고른다
+      ...saas.modules.filter((m) => m.mode === 'TIERED').map(tierCard));
+  }
+
+  // 구간별 금액 구간표 — 시작 · 끝은 요금 구간의 차수(1 = 첫 구간). 끝을 비우면 그 구간 이상 전부.
+  //   어느 구간에도 들지 않는 차수(예: 1~3구간만 넣었는데 4구간)는 견적에서 금액이 비어 직접 넣는다(별도 협의)
+  function tierCard(m) {
+    const list = m.tiers;
+    const tbody = h('tbody');
+    const paint = () => {
+      clear(tbody);
+      if (!list.length) { tbody.appendChild(h('tr', {}, h('td', { colspan: 5, class: 'ss-cell--empty' }, '구간이 없습니다. 행추가로 넣으세요.'))); return; }
+      for (const r of list) {
+        const show = h('td', { style: 'text-align:center;color:var(--ss-ink-3)' });
+        const sync = () => { show.textContent = tierLabel(r); };
+        const cell = (key, money) => h('td', { class: 'ss-cell--input' }, numInput(r[key], (v) => { r[key] = toNum(v); sync(); },
+          { class: 'ss-cellinput', 'aria-label': key, style: money ? 'text-align:right;padding:4px 10px' : 'text-align:center' }, !money));
+        sync();
+        tbody.appendChild(h('tr', {},
+          h('td', {}, h('input', { type: 'checkbox', checked: r.checked, 'aria-label': '선택', onchange: (e) => { r.checked = e.target.checked; } })),
+          cell('min'), cell('max'), show, cell('price', true)));
+      }
+    };
+    paint();
+    const widths = [60, 110, 110, 140, 150];
+    return h('div', { style: 'margin-top:20px' },
+      h('div', { class: 'ss-detailbar', style: 'margin-top:0' },
+        h('span', { style: 'font-size:14px;font-weight:600;color:var(--ss-ink-1);white-space:nowrap' }, `▣ ${m.form.name || m.form.code} — 구간별 금액`),
+        h('span', { class: 'ss-detailbar__note' }, '시작 · 끝은 요금 구간의 차수입니다(1 = 첫 구간). 끝을 비우면 그 구간 이상 전부, 어디에도 들지 않는 구간은 견적에서 금액을 직접 넣습니다.'),
+        h('div', { class: 'ss-detailbar__spacer' }),
+        h('button', { class: 'ss-btn ss-btn--gridrow', onclick: () => {
+          const last = sortedTiers(m).pop();
+          list.push({ min: last ? (last.max != null ? last.max + 1 : null) : 1, max: null, price: null, checked: false });
+          paint();
+        } }, '행추가'),
+        h('button', { class: 'ss-btn ss-btn--gridrow', onclick: () => {
+          if (!list.some((r) => r.checked)) return toast('삭제할 행을 선택하세요.', 'err');
+          const keep = list.filter((r) => !r.checked);
+          list.length = 0;
+          list.push(...keep);
+          paint();
+        } }, '행삭제')),
+      h('div', { class: 'ss-gridwrap', style: 'margin-top:8px;width:fit-content;max-width:100%;overflow:auto' },
+        sized(h('table', { class: 'ss-grid ss-grid--sized', style: `width:${widths.reduce((x, w) => x + w, 0)}px` },
+          h('colgroup', {}, ...widths.map((w) => h('col', { style: `width:${w}px` }))),
+          h('thead', {}, h('tr', {}, h('th', { 'data-fixed': '' }, '선택'), h('th', {}, '시작 (구간)'), h('th', {}, '끝 (구간)'), h('th', {}, '구간'), h('th', {}, '월 금액 (원)'))),
+          tbody), `tier-${m.form.code}`)));
   }
 
   // 구간 → variants. 잘못된 구간은 서비스 이름과 함께 알리고 null
@@ -987,8 +1160,9 @@ export async function renderPricing(root) {
     },
     services: saas.services.map((svc) => ({ code: svc.form.code, name: svc.form.name, spec: svc.form.spec || '', unit: svc.form.unit,
       ranges: Object.fromEntries(RANGE_KINDS.map(([k]) => [k, [...svc.lists[k]].sort((a, b) => a.min - b.min).map((r) => [r.min, r.max, r.price])])) })),
-    modules: [...saas.modules].sort((a, b) => (a.form.sort ?? 0) - (b.form.sort ?? 0)).map((m) => ({ code: m.form.code, name: m.form.name, spec: m.form.spec || '', mode: m.mode,
-      base_price: m.mode === 'PRICED' ? m.form.base_price ?? 0 : 0,
+    modules: [...saas.modules].sort((a, b) => (a.form.sort ?? 0) - (b.form.sort ?? 0)).map((m) => ({ code: m.form.code, name: m.form.name, spec: m.form.spec || '', mode: policyMode(m),
+      base_price: modPrice(m),
+      ...(m.mode === 'TIERED' ? { tiers: sortedTiers(m).map((r) => [r.min, r.max, r.price]) } : {}),
       services: saas.services.map((svc) => svc.form.code).filter((c) => m.services.has(c)) })),
   });
 
@@ -1036,6 +1210,17 @@ export async function renderPricing(root) {
     if (saas.modules.some((m) => !String(m.form.name || '').trim())) { saasPart = 'module'; paintSaasBody(); return toast('모듈 이름을 넣으세요.', 'err'); }
     const noPrice = saas.modules.find((m) => m.mode === 'PRICED' && !(m.form.base_price > 0));
     if (noPrice) { saasPart = 'module'; paintSaasBody(); return toast(`별도 금액 모듈의 기준단가를 넣으세요: ${noPrice.form.name}`, 'err'); }
+    // 구간별 금액 — 구간표 검사. 구간이 바뀐 모듈만 variants 를 보낸다(구간별 금액을 그만두면 TIER 를 비운다)
+    const tierPlan = new Map();
+    for (const m of modTodo) {
+      if (m.mode !== 'TIERED' && tierJson(m) === m.tierBase) continue;
+      const tv = m.mode === 'TIERED' ? tierVariants(m) : [];
+      if (!tv) { saasPart = 'module'; paintSaasBody(); return; }
+      // TIER 가 아닌 구간은 그대로 둔다(서버가 variants 를 통째로 바꾼다)
+      const others = ((m.orig && m.orig.variants) || []).filter((v) => v.key !== 'TIER').map((v) => ({ key: v.key, label: v.label, min_qty: v.min_qty,
+        max_qty: v.max_qty, rate: v.rate ?? null, price: v.price, step_price: v.step_price ?? null, step_unit: v.step_unit ?? null, sort: v.sort }));
+      tierPlan.set(m, [...others, ...tv]);
+    }
     const plan = [];
     for (const svc of todo) {
       const variants = variantsOf(svc);
@@ -1064,8 +1249,8 @@ export async function renderPricing(root) {
       }
       for (const o of saas.modDeleted) { await api.deletePriceItem(o.id); done++; }
       for (const m of modTodo) {
-        const f = { name: m.form.name.trim(), spec: String(m.form.spec || '').trim() || null, base_price: m.mode === 'PRICED' ? m.form.base_price ?? 0 : 0,
-          sort: m.form.sort ?? 0, unit: '식' };
+        const f = { name: m.form.name.trim(), spec: String(m.form.spec || '').trim() || null, base_price: modPrice(m),
+          sort: m.form.sort ?? 0, unit: '식', ...(tierPlan.has(m) ? { variants: tierPlan.get(m) } : {}) };
         if (m.isNew) {
           await api.createPriceItem({ ...f, solution: state.solution, deployment: 'SAAS', code: m.form.code, category: MODULE_CAT,
             pricing_type: 'FIXED', recurring: 1, qty_default: 1 });
@@ -1087,7 +1272,7 @@ export async function renderPricing(root) {
       solution: state.solution,
       services: saas.services.map((x) => x.form.code),
       deletedSvc: saas.deleted.map((o) => ({ code: o.code, name: o.name })),
-      modules: saas.modules.map((m) => ({ code: m.form.code, name: m.form.name, mode: m.mode, services: [...m.services] })),
+      modules: saas.modules.map((m) => ({ code: m.form.code, name: m.form.name, mode: policyMode(m), services: [...m.services] })),
       deletedMods: saas.modDeleted.map((o) => ({ code: o.code, name: o.name })),
     };
     refresh();

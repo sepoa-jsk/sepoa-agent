@@ -159,13 +159,17 @@ function singlePick({ title, head, load, row, match, empty, width, create }) {
 // 견적 인건비 기준단가 — 회사 기준단가(company_price), 없으면 협회 기준단가(apply_price) (2026-11-10 사용자 요청)
 export const laborBase = (r) => (r == null ? null : r.company_price != null ? Number(r.company_price) : r.apply_price != null ? Number(r.apply_price) : null);
 
-export function pickRole() {
+// roleOf(직무코드) — 그 직무에 이어 둔 투입인력(가격정책 온프레미스 > 투입인력: 역할 name · 세부역할 spec). 주면 역할 · 세부역할 칸을 함께 보인다.
+//   고르면 견적 행에 그 역할 · 세부역할이 들어간다는 것을 고르기 전에 알 수 있게(2026-12-07 사용자 요청). 빈 칸인 직무는 이어 둔 역할이 없다
+export function pickRole({ roleOf } = {}) {
+  const of = (r) => (roleOf && roleOf(r.role_code)) || null;
   return singlePick({
-    title: '직무 선택 (노임단가)', width: '760px', empty: '노임단가가 없습니다. 협회노임단가 화면에서 등록하세요.',
-    head: ['직무코드', '직무명', '등급', '노임단가 (M/D)', '회사 기준단가 (원)', '비고'],
+    title: '직무 선택 (노임단가)', width: roleOf ? '1080px' : '760px', empty: '노임단가가 없습니다. 협회노임단가 화면에서 등록하세요.',
+    head: ['직무코드', '직무명', '등급', ...(roleOf ? ['역할', '세부역할'] : []), '노임단가 (M/D)', '회사 기준단가 (원)', '비고'],
     load: async () => (await api.laborRates()).rates || [],
-    match: (r) => [r.role_code, r.role_name, r.grade, r.note],
+    match: (r) => [r.role_code, r.role_name, r.grade, r.note, of(r) && of(r).name, of(r) && of(r).spec],
     row: (r) => [h('td', { class: 'ss-cell--link' }, r.role_code), h('td', { class: 'ss-cell--left' }, r.role_name), h('td', {}, r.grade || ''),
+      ...(roleOf ? [h('td', { class: 'ss-cell--left' }, (of(r) && of(r).name) || ''), h('td', { class: 'ss-cell--left' }, (of(r) && of(r).spec) || '')] : []),
       h('td', { class: 'ss-cell--amount' }, won(r.wage_md)), h('td', { class: 'ss-cell--amount' }, won(laborBase(r))), h('td', { class: 'ss-cell--left' }, r.note || '')],
   });
 }

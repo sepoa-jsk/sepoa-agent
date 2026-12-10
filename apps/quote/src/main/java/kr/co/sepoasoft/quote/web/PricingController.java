@@ -38,7 +38,9 @@ public class PricingController {
 
     private static final List<String> PRICING_TYPES = List.of("DISCOUNT", "BAND", "FIXED", "MM");
     private static final List<String> ALLOWED = List.of("solution", "deployment", "category", "name", "spec", "pricing_type",
-            "base_price", "unit", "qty_default", "required", "recurring", "note", "active", "sort");
+            "base_price", "unit", "qty_default", "required", "recurring", "note", "active", "sort",
+            // 투입인력 ↔ 협회노임단가 직무(2026-12-07) — 견적 작성에서 직무를 고르면 이 품목의 역할 · 세부역할을 함께 채운다
+            "labor_role_code");
 
     private final Rows db;
 
@@ -97,6 +99,10 @@ public class PricingController {
                     nn(b.get("required"), 0), nn(b.get("recurring"), 0), b.get("note"), nn(b.get("active"), 1), nn(b.get("sort"), 0));
         } catch (DuplicateKeyException e) {
             throw new ApiException(HttpStatus.CONFLICT, "DUPLICATE_CODE", "이미 존재하는 품목 코드입니다.");
+        }
+        // 직무 연결은 보낸 경우에만 따로 쓴다(INSERT 문은 Node 이식 그대로 둔다)
+        if (b.containsKey("labor_role_code")) {
+            db.update("UPDATE sq_price_items SET labor_role_code = ? WHERE id = ?", b.get("labor_role_code"), itemId);
         }
         replaceVariants(itemId, b.get("variants"));
         return ResponseEntity.status(HttpStatus.CREATED).body(item(itemId));
