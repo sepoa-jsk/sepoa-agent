@@ -1366,7 +1366,8 @@ export async function renderStep3(root, state, wiz) {
     // 온프레미스(구축형 일시불 · 분납) 견적에만 둔다
     const dcBlock = String(wiz.get().type.deployment || '').startsWith('ONPREM') && (b.block_code === 'SOLUTION' || b.block_code === 'LABOR');
     const commonRate = () => {
-      const rs = rows.filter((r) => num(r.base_price) > 0 && !fixedOf(r)).map((r) => Math.round((1 - num(r.proposed_price) / num(r.base_price)) * 1000) / 10);
+      // AI Platform(기업구분 고정가) · 회사추가 · 이중화(요율로 계산)는 블록 할인율을 따르지 않는다 — 빼고 본다(2026-12-10)
+      const rs = rows.filter((r) => num(r.base_price) > 0 && !fixedOf(r) && !isAiItem(r) && !isPctItem(r)).map((r) => Math.round((1 - num(r.proposed_price) / num(r.base_price)) * 1000) / 10);
       return rs.length && rs.every((x) => x === rs[0]) ? rs[0] : null;
     };
     const dcInput = dcBlock ? numInput(b.dc_rate ?? commonRate() ?? '', (v) => { b.dc_rate = v === '' ? null : Number(v); },
@@ -1377,9 +1378,12 @@ export async function renderStep3(root, state, wiz) {
       { class: 'ss-input', style: 'width:56px;height:26px;text-align:right', 'aria-label': '솔루션유지보수 요율', disabled: !!wiz.readOnly }, true) : null;
     if (rateInput) rateInput.addEventListener('change', () => repaint());
     if (dcInput) {
-      dcInput.addEventListener('change', () => {
+      dcInput.addEventListener('change', async () => {
         const rate = Math.min(100, Math.max(0, num(b.dc_rate)));
         applyBlockDc(b, rate);
+        // AI Platform 은 블록 할인율 대신 기업구분 AI 적용율(고정가)로 되돌린다 — 자동 적용(autoNego)과 같다(2026-12-10)
+        const ai = b.block_code === 'SOLUTION' && (b.items || []).some(isAiItem) ? negoPick(await negoRates(), wiz.get(), 'AI') : null;
+        if (ai) for (const it of b.items || []) if (isAiItem(it) && num(it.base_price) > 0) it.proposed_price = Math.round(num(it.base_price) * Number(ai.rate));
         repaint();
         toast(`${b.name} 제안단가를 기준단가의 ${100 - rate}% 로 맞췄습니다.`, 'ok');
       });
