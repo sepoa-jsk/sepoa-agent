@@ -1,0 +1,165 @@
+<!doctype html>
+<!-- 시안: [상세설명] 팝업 재구성 (2026-12-10)
+     참고: 견적서보고내용271127.html (견적서 상신 결재상세내역 양식)
+     패턴: L2 작성형(팝업) — 견적 수정 화면 위에 뜨는 창이라 GNB · 탭바 없음. 액션은 우측 상단.
+     값은 창성 견적(QT20261207_001) 기준 예시. -->
+<html lang="ko" data-ss-theme="legacy">
+<head>
+<meta charset="utf-8">
+<title>시안 — 상세설명 팝업</title>
+<link rel="stylesheet" href="base.css">
+<style>
+  body { background: rgba(15, 23, 42, .45); margin: 0; padding: 24px; font-family: var(--ss-font); }
+  .pop { width: 1280px; margin: 0 auto; background: #fff; border-radius: 6px; box-shadow: 0 10px 40px rgba(0,0,0,.25); overflow: hidden; }
+  .pop__top { display: flex; align-items: center; gap: 8px; height: 48px; padding: 0 16px; border-bottom: 1px solid var(--ss-bd); background: var(--ss-head-bg); }
+  .pop__title { font-size: 16px; font-weight: 600; color: var(--ss-ink); }
+  .pop__no { font-size: 12px; color: var(--ss-link); font-weight: 600; margin-left: 6px; }
+  .pop__sp { flex: 1; }
+  .verdict { font-size: 12px; font-weight: 600; padding: 3px 10px; border-radius: 12px; }
+  .verdict--ok { background: #E7F8EF; color: #0A7A45; border: 1px solid #A7E3C3; }
+  .verdict--warn { background: #FFF4E5; color: #9A5B00; border: 1px solid #F5C98A; }
+  .verdict--bad { background: #FFF1F2; color: var(--ss-danger-fg); border: 1px solid var(--ss-danger-bd); }
+  .pop__body { display: grid; grid-template-columns: 1fr 470px; gap: 0; height: 640px; }
+  .pop__left { overflow: auto; padding: 0 16px 16px; border-right: 1px solid var(--ss-bd); }
+  .pop__right { overflow: auto; padding: 0 16px 16px; background: #FBFCFE; }
+  .ss-section { margin-top: 14px; padding: 4px 12px 12px; }
+  .ss-section > legend { font-size: 14px; font-weight: 600; }
+  .ss-section > legend .no { display: inline-block; width: 18px; height: 18px; line-height: 18px; text-align: center; border-radius: 50%; background: var(--ss-primary); color: #fff; font-size: 11px; margin-right: 6px; }
+  .ss-section > legend .note { font-size: 12px; font-weight: 400; color: #8A94A6; margin-left: 6px; }
+  .ss-fields { gap: 10px 14px; padding-top: 4px; }
+  .ss-field > label { font-size: 12px; }
+  .ss-input, .ss-select { height: 30px; font-size: 13px; }
+  .w-s { width: 130px; } .w-m { width: 170px; } .w-l { width: 260px; } .w-xl { width: 520px; }
+  .seg { display: inline-flex; border: 1px solid var(--ss-bd-input); border-radius: 4px; overflow: hidden; height: 30px; }
+  .seg span { padding: 0 12px; line-height: 28px; font-size: 13px; color: var(--ss-ink-2); background: #fff; border-right: 1px solid var(--ss-bd-input); }
+  .seg span:last-child { border-right: 0; }
+  .seg span.on { background: var(--ss-primary); color: #fff; }
+  textarea.ss-input { height: auto; padding: 6px 10px; resize: vertical; line-height: 1.5; }
+  .auto { font-size: 11px; color: #8A94A6; }
+  .ss-grid th { height: 34px; font-size: 12px; }
+  .ss-grid td { height: 34px; font-size: 12px; }
+  .ss-grid td input { width: 100%; height: 26px; border: 1px solid var(--ss-bd-input); border-radius: 3px; text-align: right; padding: 0 6px; font: inherit; }
+  .cards { display: grid; grid-template-columns: repeat(5, 1fr); border: 1px solid var(--ss-bd); border-radius: 4px; overflow: hidden; }
+  .card { padding: 8px 10px; border-right: 1px solid var(--ss-bd); background: #fff; }
+  .card:last-child { border-right: 0; }
+  .card__k { font-size: 11px; color: #64748B; }
+  .card__v { font-size: 16px; font-weight: 700; color: var(--ss-ink); margin-top: 2px; text-align: right; font-variant-numeric: tabular-nums; }
+  .card__s { font-size: 11px; color: #8A94A6; text-align: right; }
+  .card--profit .card__v { color: #0A7A45; }
+  .mmbar { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: 12px; }
+  .ctx { margin-top:4px; padding:7px 10px; background:var(--ss-head-bg); border:1px solid #E5E7EB; border-radius:4px; font-size:12px; color:#64748B; }
+  .ctx b { color: var(--ss-ink); font-weight:600; margin-left:2px; }
+  .res { display:flex; align-items:center; gap:18px; margin-top:10px; font-size:13px; color:var(--ss-ink-2); }
+  .res b { font-size:15px; } .res b.pos { color:#0A7A45; } .res i { font-style:normal; font-size:11px; color:#8A94A6; }
+  .alert { margin-top: 8px; padding: 8px 10px; border-radius: 4px; background: #FFF4E5; border: 1px solid #F5C98A; font-size: 12px; color: #7A4A00; }
+  .alert textarea { width: 100%; margin-top: 6px; }
+  .chk { display: flex; gap: 8px; align-items: flex-start; padding: 6px 0; border-bottom: 1px dashed #E5E7EB; font-size: 12px; }
+  .chk b { font-weight: 600; color: var(--ss-ink); }
+  .chk div span { display: block; color: #8A94A6; font-size: 11px; }
+  .seal { width: 100%; border-collapse: collapse; }
+  .seal th { width: 110px; background: var(--ss-head-bg); font-size: 12px; font-weight: 500; text-align: left; padding: 0 8px; border: 1px solid var(--ss-bd); height: 34px; }
+  .seal th .req { color: var(--ss-emphasis); }
+  .seal td { border: 1px solid var(--ss-bd); padding: 2px 4px; }
+  .seal td .ss-select { width: 100%; }
+  .r-head { display: flex; align-items: center; gap: 6px; margin: 14px 0 6px; }
+  .r-head h3 { margin: 0; font-size: 14px; font-weight: 600; color: var(--ss-ink-2); }
+  .ed { border: 1px solid var(--ss-bd); border-radius: 4px; background: #fff; }
+  .ed__bar { display: flex; gap: 2px; padding: 4px; border-bottom: 1px solid var(--ss-bd); background: var(--ss-head-bg); }
+  .ed__bar button { height: 24px; min-width: 26px; border: 1px solid transparent; background: none; font-size: 12px; color: var(--ss-ink-3); border-radius: 3px; }
+  .ed__area { padding: 10px 12px; font-size: 12.5px; line-height: 1.65; color: var(--ss-ink); min-height: 520px; }
+  .ed__area p { margin: 0 0 2px; }
+  .ed__area .sec { margin-bottom: 10px; }
+  .ed__area .hl { background: #FFF4E5; }
+  .hint { font-size: 11px; color: #8A94A6; margin-top: 6px; line-height: 1.5; }
+  .callout { position: relative; }
+  .tag { display: inline-block; font-size: 10px; padding: 1px 5px; border-radius: 3px; background: var(--ss-primary-soft); color: var(--ss-primary); margin-left: 4px; vertical-align: 1px; }
+</style>
+</head>
+<body>
+<div class="pop">
+
+  <!-- 위 고정 줄: 제목 · 판정 · 액션(우측 상단) -->
+  <div class="pop__top">
+    <span class="pop__title">상세설명</span><span class="pop__no">QT20261207_001</span>
+    <span class="pop__sp"></span>
+        <button class="ss-btn ss-btn--default">닫기</button>
+    <button class="ss-btn ss-btn--save">저장</button>
+  </div>
+
+  <div class="pop__body">
+    <!-- ===== 왼쪽: 입력 ===== -->
+    <div class="pop__left">
+
+      <!-- 1 날인 정보 — 지금 그대로 유지 -->
+      <fieldset class="ss-section">
+        <legend><span class="no">1</span>날인 정보 <span class="note">결재요청 때 인장시스템으로 넘어갑니다 (현행 유지)</span></legend>
+        <table class="seal"><tr>
+          <th>인감/증명 구분<span class="req"> *</span></th><td><select class="ss-select"><option>사용인감</option></select></td>
+          <th>인감명<span class="req"> *</span></th><td><select class="ss-select"><option>사용인감</option></select></td>
+          <th>전자/실물 구분<span class="req"> *</span></th><td><select class="ss-select"><option>전자</option></select></td>
+        </tr></table>
+      </fieldset>
+
+      <!-- 2 원가 산정 — 견적에 이미 있는 값(견적금액 · 솔루션 · 공수)은 입력하지 않고 한 줄로만 보인다 -->
+      <fieldset class="ss-section">
+        <legend><span class="no">2</span>원가 산정 <span class="note">실투입공수만 넣으면 됩니다</span></legend>
+        <div class="ctx">견적에서 가져옴 &nbsp; 견적금액 <b>290,000,000</b> · 솔루션 <b>173,250,000</b> · 인건비 <b>116,750,000</b> · 견적공수 <b>14.00 M/M</b> · 월 사용료 <b>2,300,000</b></div>
+        <div class="ss-gridwrap" style="margin-top:8px">
+          <table class="ss-grid">
+            <colgroup><col style="width:150px"><col style="width:170px"><col style="width:150px"><col></colgroup>
+            <thead><tr><th>인력 유형</th><th>원가단가 (1 M/M)</th><th>실투입공수 (M/M)</th><th>투입원가 (원)</th></tr></thead>
+            <tbody>
+              <tr><td>내부 인력</td><td><input value="8,000,000"></td><td><input value="12.00"></td><td class="ss-cell--amount">96,000,000</td></tr>
+              <tr><td>외주 인력</td><td><input value="6,000,000"></td><td><input value="0.00"></td><td class="ss-cell--right">0</td></tr>
+              <tr><td>파트너사 <label style="font-size:11px;color:#64748B"><input type="checkbox" style="width:auto;height:auto"> 턴키</label></td><td><input value="10,000,000"></td><td><input value="0.00"></td><td class="ss-cell--right">0</td></tr>
+            </tbody>
+            <tfoot><tr><td>합계</td><td></td><td class="ss-cell--right">12.00</td><td class="ss-cell--right">96,000,000</td></tr></tfoot>
+          </table>
+        </div>
+        <div class="res">
+          <span>예상 이익 <b class="pos">20,750,000</b></span>
+          <span>이익률 <b class="pos">17.8%</b> <i>(인건비 대비)</i> · <b>7.2%</b> <i>(견적금액 대비)</i></span>
+          <span class="verdict verdict--ok">공수 적정 · 잔여 2.00 M/M</span>
+        </div>
+        <div class="alert" style="opacity:.55"><b>예시 — 실투입공수가 견적공수와 같거나 넘을 때만</b> 사유 칸이 열립니다 (필수, 보고내역에 들어감)
+          <textarea class="ss-input" rows="2" placeholder="공수 초과 · 동일 사유"></textarea></div>
+      </fieldset>
+
+      <!-- 3 특이사항 -->
+      <fieldset class="ss-section">
+        <legend><span class="no">3</span>특이사항 <span class="note">없으면 비워 둡니다</span></legend>
+        <textarea class="ss-input" rows="3" style="width:100%;margin-top:4px" placeholder="일정, 계약 조건, 할인 사유, 주요 이슈 등">특별할인 28,250,000 — 고객 예산 반영</textarea>
+      </fieldset>
+    </div>
+
+    <!-- ===== 오른쪽: 결재 상신용 보고내역 = 인장시스템으로 보내는 상세설명 ===== -->
+    <div class="pop__right">
+      <div class="r-head">
+        <h3>결재 상신용 보고내역 <span style="font-weight:400;font-size:12px;color:#8A94A6">= 인장시스템 상세설명</span></h3>
+        <span class="pop__sp"></span>
+        <button class="ss-btn ss-btn--default" style="height:26px;font-size:12px">다시 작성</button>
+        <button class="ss-btn ss-btn--default" style="height:26px;font-size:12px">복사</button>
+      </div>
+      <div class="ed">
+        <div class="ed__bar"><button><b>B</b></button><button><i>I</i></button><button><u>U</u></button><button>• 목록</button><button>1. 목록</button></div>
+        <div class="ed__area">
+          <div class="sec"><p><b>1. 견적 및 손익 요약 (부가세 별도)</b></p>
+            <p>- 견적금액: 일시불 290,000,000원 (특별할인 -28,250,000원 반영) / 월 2,300,000원</p>
+            <p>- 솔루션 비용: 173,250,000원 / 인건비 비용: 116,750,000원 (견적금액 − 솔루션)</p>
+            <p>- 총 투입원가: 96,000,000원</p>
+            <p>- 예상 이익: 20,750,000원 (인건비 대비 17.8% / 견적금액 대비 7.2%)</p></div>
+          <div class="sec"><p><b>2. 공수 및 투입 내역 (M/M 기준)</b></p>
+            <p>- 견적공수 14.00 M/M / 실투입공수 12.00 M/M (견적공수 이내, 잔여 2.00 M/M)</p>
+            <p>- 내부 인력: 12.00 M/M × 8,000,000원 = 96,000,000원</p></div>
+          <div class="sec"><p><b>3. 특이사항</b></p>
+            <p>- 특별할인 28,250,000 — 고객 예산 반영</p></div>
+          <div class="sec"><p><b>4. 담당자 의견</b></p><p class="hl">(직접 입력 — 다시 작성해도 남습니다)</p></div>
+        </div>
+      </div>
+      <div class="hint">· 왼쪽 값을 바꾸면 보고내역이 바로 다시 작성됩니다. 담당자 의견은 직접 쓴 내용이 남습니다.<br>
+        · [저장]하면 이 내용이 [결재요청] 때 인장시스템 날인요청의 상세설명으로 그대로 넘어갑니다.</div>
+    </div>
+  </div>
+</div>
+</body>
+</html>

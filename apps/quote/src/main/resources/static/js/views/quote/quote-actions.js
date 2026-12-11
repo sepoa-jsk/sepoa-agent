@@ -165,54 +165,76 @@ export async function sealPreview(quote, opts = {}) {
   // 상세설명(2026-11-04 사용자 요청) — 데이터로 만든다: 1. 견적 요약 / 2. 원가내역(공수 기반 예측) / 3. AI 의견(AI 가 검증한 결과)
   const esc = (v) => String(v ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const li = (k, v) => `<li><b>${esc(k)}</b> ${esc(v)}</li>`;
-  // 원가 — 실투입공수(M/M) × 1 M/M 원가(내부 8,000,000 · 외주 6,000,000 · 파트너사턴키 10,000,000). 투입형태는 이 창에서 고른다
-  //   내부 · 외주 · 파트너사턴키 — 실투입공수 하나 / 내부+외주 — 내부 · 외주 투입공수를 따로 받는다(2026-11-04 사용자 요청)
-  const COST_MM = { IN: 8000000, OUT: 6000000, TURNKEY: 10000000 };
-  const MODES = [['IN', '내부'], ['OUT', '외주'], ['TURNKEY', '파트너사턴키'], ['MIX', '내부+외주']];
+  // 원가 · 보고내역(2026-12-10 사용자 요청 — '견적서 상신 결재상세내역' 양식 참고, 견적에 이미 있는 값은 다시 받지 않는다)
+  //   인력 유형(내부 · 외주 · 파트너사)마다 1 M/M 원가단가 × 실투입공수 = 투입원가.
+  //   견적금액(특별할인 · 절사 반영 일시불) − 솔루션 견적 소계 = 인건비 비용, 인건비 비용 − 투입원가 = 예상 이익.
+  //   실투입공수가 견적공수와 같거나 넘으면 사유가 필수다(보고내역에 들어간다).
+  const KINDS = [['IN', '내부 인력', 8000000], ['OUT', '외주 인력', 6000000], ['PT', '파트너사', 10000000]];
   const labor = (q.blocks || []).filter((b) => b.block_code === 'LABOR').flatMap((b) => b.labor || []);
   const totalMm = labor.reduce((a, r) => a + (Number(r.mm) || 0), 0);
-  // 처음 값은 견적 투입공수(내부+외주는 전부 내부로 시작)
-  const cost = { mode: 'IN', mm: totalMm, inMm: totalMm, outMm: 0 };
-  const mmText = (n) => (Math.round(n * 100) / 100).toLocaleString('ko-KR');
+  const blockSum = (code) => (q.blocks || []).filter((b) => b.block_code === code).reduce((a, b) => a + (Number(b.subtotal) || 0), 0);
+  // 처음 값은 견적 투입공수 전부 내부
+  const cost = { rates: Object.fromEntries(KINDS.map(([k, , r]) => [k, r])), mm: { IN: totalMm, OUT: 0, PT: 0 }, turnkey: false, notes: '', reason: '' };
+  // 예전 저장 값(투입형태 하나 + 공수 — 2026-11-04 양식)을 새 모양으로 읽는다
+  function loadCost(c) {
+    if (!c || typeof c !== 'object') return;
+    if (c.rates || c.mm && typeof c.mm === 'object') {
+      Object.assign(cost.rates, c.rates || {}); Object.assign(cost.mm, c.mm || {});
+      cost.turnkey = !!c.turnkey; cost.notes = c.notes || ''; cost.reason = c.reason || '';
+      return;
+    }
+    const n = (v) => Number(v) || 0;
+    cost.mm = { IN: 0, OUT: 0, PT: 0 };
+    if (c.mode === 'MIX') { cost.mm.IN = n(c.inMm); cost.mm.OUT = n(c.outMm); }
+    else if (c.mode === 'OUT') cost.mm.OUT = n(c.mm);
+    else if (c.mode === 'TURNKEY') { cost.mm.PT = n(c.mm); cost.turnkey = true; }
+    else cost.mm.IN = n(c.mm);
+  }
+  const mmText = (n) => (Math.round(n * 100) / 100).toLocaleString('ko-KR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const pct = (a, b) => (b > 0 ? `${((a / b) * 100).toFixed(1)}%` : '-');
   function costCalc() {
-    const mix = cost.mode === 'MIX';
-    const mm = mix ? cost.inMm + cost.outMm : cost.mm;
-    const total = mix ? Math.round(cost.inMm * COST_MM.IN + cost.outMm * COST_MM.OUT) : Math.round(cost.mm * COST_MM[cost.mode]);
-    return { mm, total };
+    const rows = KINDS.map(([k, name]) => ({ k, name, rate: Number(cost.rates[k]) || 0, mm: Number(cost.mm[k]) || 0 }))
+      .map((r) => ({ ...r, cost: Math.round(r.rate * r.mm) }));
+    const mm = Math.round(rows.reduce((a, r) => a + r.mm, 0) * 10000) / 10000;
+    const total = rows.reduce((a, r) => a + r.cost, 0);
+    const amount = Number(q.onetime_total) || 0; // 특별할인 · 절사 반영 일시불(부가세 별도)
+    const solution = blockSum('SOLUTION');
+    const laborRev = amount - solution;
+    const profit = laborRev - total;
+    const diff = Math.round((mm - totalMm) * 10000) / 10000;
+    const effort = !mm && !totalMm ? 'NONE' : diff > 0 ? 'OVER' : diff === 0 ? 'EQUAL' : 'OK';
+    return { rows, mm, total, amount, solution, laborRev, profit, diff, effort };
   }
-  function costHtml() {
-    const c = costCalc();
-    const modeName = MODES.find(([v]) => v === cost.mode)[1];
-    // 원가는 공수 × 1 M/M 원가 = 합계 한 줄로(2026-11-04 사용자 요청 — 인력별 줄은 뺀다). 내부+외주는 두 항을 더한다
-    const term = (label, mm, side) => `${label}${mmText(mm)} M/M × ${won(COST_MM[side])}원`;
-    const formula = cost.mode === 'MIX'
-      ? `${[cost.inMm ? term('내부 ', cost.inMm, 'IN') : '', cost.outMm ? term('외주 ', cost.outMm, 'OUT') : ''].filter(Boolean).join(' + ') || '0 M/M'} = ${won(c.total)}원`
-      : `${term(cost.mode === 'TURNKEY' ? '파트너사 턴키 ' : '', cost.mm, cost.mode)} = ${won(c.total)}원`;
-    return [
-      '<p><b>2. 원가내역 (공수 기반 예측)</b></p>',
-      '<ul>',
-      li('투입형태', modeName),
-      li('견적 투입공수', `${mmText(totalMm)} M/M`),
-      li('실투입공수', `${mmText(c.mm)} M/M${cost.mode === 'MIX' ? ` (내부 ${mmText(cost.inMm)} · 외주 ${mmText(cost.outMm)})` : ''}`),
-      li('예상 원가', formula),
-      '</ul>',
-    ].join('');
-  }
-  // 3. 담당자 의견 — 상세설명 맨 아래에 직접 적는다(2026-11-04 사용자 요청). 원가를 다시 만들 때 적은 의견은 남긴다
-  const OPINION_HEAD = '<p><b>3. 담당자 의견</b></p>';
+  const effortText = (c) => (c.effort === 'OVER' ? `견적공수 초과 +${mmText(c.diff)} M/M`
+    : c.effort === 'EQUAL' ? '견적공수와 동일' : c.effort === 'OK' ? `견적공수 이내, 잔여 ${mmText(-c.diff)} M/M` : '공수 없음');
+  const needReason = (c) => c.effort === 'OVER' || c.effort === 'EQUAL';
+  const lines = (t) => String(t || '').split('\n').map((x) => x.trim()).filter(Boolean);
+  // 담당자 의견 — 보고내역 맨 아래에 직접 적는다. 보고내역을 다시 만들어도 남긴다(제목 번호는 바뀔 수 있다)
+  const OPINION_RE = /<p><b>\d+\. 담당자 의견<\/b><\/p>/;
   function detailTemplate(opinion = '<p><br></p>') {
-    const blocks = (q.blocks || []).map((b) => [b.block_code === 'LABOR' ? '개발인건비' : b.block_code === 'SOLUTION' ? '솔루션 라이선스' : b.title, `${won(b.subtotal)}원${b.recurring ? '/월' : ''}`]);
-    const dc = Number(q.discount_amount) ? ` (특별 DC -${won(q.discount_amount)}원 반영)` : '';
+    const c = costCalc();
+    const dc = Number(q.discount_amount) ? ` (특별할인 -${won(q.discount_amount)}원 반영)` : '';
+    const monthly = Number(q.monthly_total) ? ` / 월 ${won(q.monthly_total)}원` : '';
+    const secs = [
+      ['견적 및 손익 요약 (부가세 별도)', [
+        li('견적금액', `일시불 ${won(c.amount)}원${dc}${monthly}`),
+        li('솔루션 비용', `${won(c.solution)}원 / 인건비 비용 ${won(c.laborRev)}원 (견적금액 − 솔루션)`),
+        li('총 투입원가', `${won(c.total)}원`),
+        li('예상 이익', `${won(c.profit)}원 (인건비 대비 ${pct(c.profit, c.laborRev)} / 견적금액 대비 ${pct(c.profit, c.amount)})`),
+      ]],
+      ['공수 및 투입 내역 (M/M 기준)', [
+        li('공수', `견적공수 ${mmText(totalMm)} M/M / 실투입공수 ${mmText(c.mm)} M/M (${effortText(c)})`),
+        ...c.rows.filter((r) => r.mm > 0).map((r) => li(`${r.name}${r.k === 'PT' && cost.turnkey ? '(턴키)' : ''}`, `${mmText(r.mm)} M/M × ${won(r.rate)}원 = ${won(r.cost)}원`)),
+      ]],
+    ];
+    if (lines(cost.notes).length) secs.push(['특이사항', lines(cost.notes).map((t) => `<li>${esc(t)}</li>`)]);
+    if (needReason(c) || lines(cost.reason).length) {
+      secs.push([c.effort === 'OVER' ? `공수 초과 사유 (+${mmText(c.diff)} M/M)` : '공수 관련 사유',
+        lines(cost.reason).length ? lines(cost.reason).map((t) => `<li>${esc(t)}</li>`) : ['<li>미기재 (사유 입력 필요)</li>']]);
+    }
     return [
-      '<p><b>1. 견적 요약</b></p>',
-      '<ul>',
-      // 금액 관련 줄만(2026-11-04 사용자 요청)
-      li('견적금액', `일시불 ${won(q.onetime_total)}원${Number(q.monthly_total) ? ` / 월 ${won(q.monthly_total)}원` : ''} (부가세 별도)${dc}`),
-      // 구성은 블록마다 한 줄(2026-11-04 사용자 요청 — 한 줄로 이어 쓰면 읽기 어렵다)
-      blocks.length ? `<li><b>구성</b><ul>${blocks.map(([k, v]) => li(k, v)).join('')}</ul></li>` : '',
-      '</ul>',
-      costHtml(),
-      OPINION_HEAD + opinion,
+      ...secs.map(([t, items], i) => `<p><b>${i + 1}. ${esc(t)}</b></p><ul>${items.join('')}</ul>`),
+      `<p><b>${secs.length + 1}. 담당자 의견</b></p>` + opinion,
     ].join('');
   }
   const data = {
@@ -231,7 +253,8 @@ export async function sealPreview(quote, opts = {}) {
     if (saved.sealKind) data.sealKind = data.docKind = saved.sealKind;
     if (saved.docSeal) data.docSeal = saved.docSeal;
     if (saved.medium) data.medium = saved.medium;
-    if (saved.cost && typeof saved.cost === 'object') Object.assign(cost, saved.cost);
+    loadCost(saved.cost);
+    if (!saved.detail && saved.cost) data.detail = detailTemplate(); // 원가만 저장돼 있으면 그 값으로 보고내역을 만든다
   } catch { /* 저장한 것 없이 */ }
   if (opts.direct) {
     try {
@@ -271,46 +294,78 @@ export async function sealPreview(quote, opts = {}) {
   const detail = editor('detail');
   const repaintDetail = () => {
     const area = detail.querySelector('.q2-editor__area');
-    const at = area.innerHTML.indexOf(OPINION_HEAD);
-    data.detail = detailTemplate(at >= 0 ? area.innerHTML.slice(at + OPINION_HEAD.length) || undefined : undefined);
+    const html = area.innerHTML;
+    const at = html.match(OPINION_RE);
+    data.detail = detailTemplate(at ? html.slice(at.index + at[0].length) || undefined : undefined);
     area.innerHTML = data.detail;
   };
-  // 공수 칸 — 숫자를 바꾸고 '원가 반영'을 누르면 그 공수로 원가를 다시 내고 상세설명을 다시 만든다(AI 의견은 뺐다 — 2026-11-04 사용자 요청)
-  //   내부 · 외주 · 파트너사턴키는 실투입공수 하나, 내부+외주는 내부 · 외주 투입공수 두 칸
-  const mmBox = (label, key) => {
-    const input = h('input', { class: 'ss-input', style: 'width:80px;text-align:right', value: mmText(cost[key]), inputMode: 'decimal', 'aria-label': label });
-    const wrap = h('label', { class: 'q2-cost__tk' }, h('span', { class: 'q2-cost__label' }, label), input, 'M/M');
-    return { key, input, wrap };
+  // 원가 산정 칸(2026-12-10) — 견적에 있는 값(견적금액 · 솔루션 · 공수)은 한 줄로 보이기만 하고, 원가단가 · 실투입공수만 받는다.
+  //   바꾸면 투입원가 · 예상 이익 · 보고내역이 바로 다시 계산된다
+  const numIn = (value, onInput, label, digits) => {
+    const show = (v) => (digits ? mmText(v) : won(v));
+    const el = h('input', { class: 'ss-cellinput', style: 'text-align:right', value: show(value), inputMode: 'decimal', 'aria-label': label,
+      oninput: () => { const v = Number(String(el.value).replace(/[^\d.]/g, '')); onInput(Number.isFinite(v) && v >= 0 ? v : 0); },
+      onblur: () => { el.value = show(Number(String(el.value).replace(/[^\d.]/g, '')) || 0); } });
+    return el;
   };
-  const boxes = { mm: mmBox('실투입공수', 'mm'), inMm: mmBox('내부 투입공수', 'inMm'), outMm: mmBox('외주 투입공수', 'outMm') };
-  const paintCost = () => {
-    const mix = cost.mode === 'MIX';
-    boxes.mm.wrap.style.display = mix ? 'none' : '';
-    boxes.inMm.wrap.style.display = boxes.outMm.wrap.style.display = mix ? '' : 'none';
-  };
-  const modeSel = h('select', { class: 'ss-select', style: 'width:140px', 'aria-label': '투입형태',
-    onchange: (e) => { cost.mode = e.target.value; paintCost(); repaintDetail(); } },
-    ...MODES.map(([v, t]) => h('option', { value: v, selected: v === cost.mode }, t)));
+  const costCells = {}, sumCells = { mm: h('td', { class: 'num' }), cost: h('td', { class: 'num' }) };
+  const resBox = h('div', { class: 'q2-dt__res' });
+  const reasonIn = h('textarea', { class: 'ss-input', rows: 2, style: 'width:100%;margin-top:6px', placeholder: '공수 초과 · 동일 사유 (보고내역에 들어갑니다)',
+    oninput: (e) => { cost.reason = e.target.value; repaintDetail(); },
+    onblur: () => paintCost() }); // 다 지우고 칸을 벗어나면(공수가 견적공수 이내일 때) 칸을 닫는다 — 입력 중에는 닫지 않는다
+  reasonIn.value = cost.reason;
+  const reasonLabel = h('div', { class: 'q2-dt__reason-h' });
+  const reasonBox = h('div', { class: 'q2-dt__reason' }, reasonLabel, reasonIn);
+  const notesIn = h('textarea', { class: 'ss-input', rows: 3, style: 'width:100%', placeholder: '일정, 계약 조건, 할인 사유, 주요 이슈 등 — 없으면 비워 둡니다',
+    oninput: (e) => { cost.notes = e.target.value; repaintDetail(); } });
+  notesIn.value = cost.notes;
+  function paintCost() {
+    const c = costCalc();
+    for (const r of c.rows) costCells[r.k].textContent = won(r.cost);
+    sumCells.mm.textContent = mmText(c.mm);
+    sumCells.cost.textContent = won(c.total);
+    const cls = c.profit < 0 ? 'neg' : 'pos';
+    const badge = c.effort === 'OVER' ? 'bad' : c.effort === 'EQUAL' ? 'warn' : 'ok';
+    resBox.replaceChildren(
+      h('span', {}, '예상 이익 ', h('b', { class: cls }, won(c.profit))),
+      h('span', {}, '이익률 ', h('b', { class: cls }, pct(c.profit, c.laborRev)), h('i', {}, ' 인건비 대비'), ' · ', h('b', {}, pct(c.profit, c.amount)), h('i', {}, ' 견적금액 대비')),
+      h('span', { class: `q2-dt__badge q2-dt__badge--${badge}` }, effortText(c)));
+    // 사유를 적어 둔 채 공수를 줄여도 칸은 보인다 — 보고내역에 남는 사유를 고치거나 지울 수 있게
+    reasonBox.style.display = needReason(c) || lines(cost.reason).length ? '' : 'none';
+    reasonLabel.textContent = c.effort === 'OVER' ? `견적공수 초과 (+${mmText(c.diff)} M/M) — 사유를 적어야 저장됩니다`
+      : c.effort === 'EQUAL' ? '실투입공수가 견적공수와 같습니다 — 사유를 적어야 저장됩니다'
+      : '공수 관련 사유 — 견적공수 이내라 필수는 아닙니다. 고치거나 지울 수 있습니다(지우면 보고내역에서 빠집니다)';
+  }
+  const changed = () => { paintCost(); repaintDetail(); };
+  const c0 = costCalc();
+  const ctx = h('div', { class: 'q2-dt__ctx' }, '견적에서 가져옴',
+    ...[['견적금액', `${won(c0.amount)}`], ['솔루션', won(c0.solution)], ['인건비', won(c0.laborRev)], ['견적공수', `${mmText(totalMm)} M/M`],
+      ...(Number(q.monthly_total) ? [['월 사용료', won(q.monthly_total)]] : [])]
+      .map(([k, v]) => h('span', {}, k, ' ', h('b', {}, v))));
+  const turnkey = h('label', { class: 'q2-dt__tk' }, h('input', { type: 'checkbox', checked: cost.turnkey,
+    onchange: (e) => { cost.turnkey = e.target.checked; repaintDetail(); } }), '턴키');
+  const costGrid = h('table', { class: 'ss-grid ss-grid--sized', style: 'width:100%' },
+    h('colgroup', {}, h('col', { style: 'width:150px' }), h('col', { style: 'width:170px' }), h('col', { style: 'width:150px' }), h('col', {})),
+    h('thead', {}, h('tr', {}, ...['인력 유형', '원가단가 (1 M/M)', '실투입공수 (M/M)', '투입원가 (원)'].map((t) => h('th', {}, t)))),
+    h('tbody', {}, ...KINDS.map(([k, name]) => h('tr', {},
+      h('td', {}, name, k === 'PT' ? turnkey : null),
+      h('td', { class: 'ss-cell--input' }, numIn(cost.rates[k], (v) => { cost.rates[k] = v; changed(); }, `${name} 원가단가`)),
+      h('td', { class: 'ss-cell--input' }, numIn(cost.mm[k], (v) => { cost.mm[k] = v; changed(); }, `${name} 실투입공수`, true)),
+      (costCells[k] = h('td', { class: 'num' }))))),
+    h('tfoot', {}, h('tr', {}, h('td', {}, '합계'), h('td', {}), sumCells.mm, sumCells.cost)));
   paintCost();
-  const rewrite = () => {
-    Object.values(boxes).forEach(({ key, input }) => {
-      const v = Number(String(input.value).replace(/[^\d.]/g, ''));
-      if (Number.isFinite(v) && v >= 0) cost[key] = v;
-      input.value = mmText(cost[key]);
-    });
-    repaintDetail();
-  };
-  const costBar = labor.length || opts.detailOnly ? h('div', { class: 'q2-cost' }, h('span', { class: 'q2-cost__label' }, '투입형태'), modeSel,
-    boxes.mm.wrap, boxes.inMm.wrap, boxes.outMm.wrap,
-    h('button', { type: 'button', class: 'ss-btn ss-btn--default', onclick: rewrite }, '원가 반영'),
-    h('span', { class: 'q2-cost__note' }, `※ 1 M/M 원가: 내부 ${won(COST_MM.IN)}원 · 외주 ${won(COST_MM.OUT)}원 · 파트너사턴키 ${won(COST_MM.TURNKEY)}원`)) : null;
+  const costPanel = h('div', { class: 'q2-dt__cost' }, ctx, h('div', { class: 'ss-gridwrap', style: 'margin-top:8px' }, costGrid), resBox, reasonBox);
+  const reasonMissing = () => needReason(costCalc()) && !lines(cost.reason).length;
   // [상세설명] 버튼(2026-11-20 사용자 요청) — 예전 날인 신청 창의 상세설명만 띄워 고치고 저장한다. 저장한 내용은 [결재요청] 때 그대로 보낸다
   if (opts.detailOnly) {
     let dm;
     const saveBtn = h('button', { class: 'ss-btn ss-btn--save', onclick: async () => {
+      // 실투입공수가 견적공수와 같거나 넘으면 사유가 있어야 저장한다(참고 양식: 사유 필수)
+      if (reasonMissing()) { reasonIn.focus(); return toast('공수 초과 · 동일 사유를 적어 주세요.', 'err'); }
       saveBtn.disabled = true;
       try {
-        await api.saveSealDetail(q.id, { detail: data.detail, sealKind: data.sealKind, docSeal: data.docSeal, medium: data.medium, cost: { ...cost } });
+        await api.saveSealDetail(q.id, { detail: data.detail, sealKind: data.sealKind, docSeal: data.docSeal, medium: data.medium,
+          cost: { rates: { ...cost.rates }, mm: { ...cost.mm }, turnkey: cost.turnkey, notes: cost.notes, reason: cost.reason } });
         dm.close();
         toast('저장했습니다.', 'ok');
       } catch (err) { toast(err.message, 'err'); } finally { saveBtn.disabled = false; }
@@ -327,12 +382,22 @@ export async function sealPreview(quote, opts = {}) {
       h('h3', { class: 'q2-sec__h' }, h('span', { class: 'q2-sec__no' }, String(no)), title), ...body);
     const dth = (label) => h('th', {}, label, h('span', { class: 'q2-req' }, ' *'));
     const sealInfo = h('table', { class: 'q2-form' },
-      h('colgroup', {}, h('col', { style: 'width:130px' }), h('col', {}), h('col', { style: 'width:130px' }), h('col', {}), h('col', { style: 'width:130px' }), h('col', {})),
+      h('colgroup', {}, h('col', { style: 'width:112px' }), h('col', {}), h('col', { style: 'width:72px' }), h('col', {}), h('col', { style: 'width:112px' }), h('col', {})), // 좁은 왼쪽 단에서도 고르는 값이 보이게(2026-12-10)
       h('tbody', {}, h('tr', {},
         dth('인감/증명 구분'), h('td', {}, pick('sealKind', ['사용인감', '법인인감'], '인감/증명 구분', 'docKind')),
         dth('인감명'), h('td', {}, pick('docSeal', ['사용인감', '법인인감', '직인'], '인감명')),
         dth('전자/실물 구분'), h('td', {}, pick('medium', ['전자', '실물'], '전자/실물 구분')))));
-    dm = openModal({ title: '', body: h('div', { class: 'q2-seal' }, dtop, dsec(1, '날인 정보', sealInfo), dsec(2, '상세설명', costBar, detail)) });
+    // 두 단(2026-12-10 사용자 요청 — 복잡하지 않게, 견적에 있는 정보는 다시 받지 않는다):
+    //   왼쪽 1 날인 정보(그대로) · 2 원가 산정 · 3 특이사항 / 오른쪽 결재 상신용 보고내역(= 인장시스템 상세설명)
+    const redo = h('button', { type: 'button', class: 'ss-btn ss-btn--default', style: 'height:26px;font-size:12px', title: '왼쪽 값으로 다시 만든다(담당자 의견은 남는다)', onclick: repaintDetail }, '다시 작성');
+    const report = h('section', { class: 'q2-dt__right' },
+      h('div', { class: 'q2-dt__rh' }, h('h3', { class: 'q2-sec__h', style: 'margin:0' }, '결재 상신용 보고내역', h('span', { class: 'q2-dt__sub' }, '인장시스템 상세설명으로 넘어갑니다')), redo),
+      detail,
+      h('div', { class: 'q2-dt__hint' }, '왼쪽 값을 바꾸면 바로 다시 작성됩니다. 맨 아래 담당자 의견은 직접 적고, 다시 작성해도 남습니다.'));
+    const body = h('div', { class: 'q2-dt' },
+      h('div', { class: 'q2-dt__left' }, dsec(1, '날인 정보', sealInfo), dsec(2, '원가 산정', costPanel), dsec(3, '특이사항', notesIn)),
+      report);
+    dm = openModal({ title: '', body: h('div', { class: 'q2-seal' }, dtop, body) });
     const dbox = dm.back.querySelector('.modal');
     dbox.classList.add('q2-seal-modal');
     dbox.querySelector('.modal-head')?.remove();
@@ -398,7 +463,7 @@ export async function sealPreview(quote, opts = {}) {
             h('tr', {}, th('신청명', true), td(ed('title'), 3)),
             h('tr', {}, th('인감/증명 구분', true), td(ed('sealKind', { list: 'q2-seal-kinds' })), th('전자/실물 구분'), td(medium)),
             h('tr', {}, th('날인용도'), td(ed('use', { list: 'q2-seal-uses' })), th('제출처', true), td(ed('submitTo')))))),
-      sec(2, '상세설명', costBar, detail),
+      sec(2, '상세설명', costPanel, detail),
       sec(3, '날인대상서류', h('div', { class: 'ss-gridwrap' }, docs)),
       attach.length ? sec(4, '첨부파일', h('div', { class: 'ss-gridwrap' }, attachGrid)) : null,
       sec(attach.length ? 5 : 4, '비고', editor('note', 120))),
