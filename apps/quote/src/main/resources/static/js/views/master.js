@@ -22,6 +22,12 @@ const NEGO_TARGETS = [['MODULE', '솔루션'], ['LABOR', '인건비'], ['AI', 'A
 // 적용율의 솔루션 칸(2026-12-02) — 비우면 전 솔루션 공통
 const NEGO_SOLUTIONS = [['', '공통'], ['EXPENSE', '경비관리'], ['PROCURE', '전자구매'], ['SEAL', '전자인장']]; // 네고율 상단 선택 상자
 
+// 자가점검 검사 규칙(V38) — 견적앱 quote-actions.js SELF_RULES 와 같은 키
+const SELF_RULE_PRESET = [
+  ['REQUIRED', '필수 포함항목 (견적금액·공수·투입원가·인력 유형)'], ['EFFORT_REASON', '공수 원칙 (동일·초과 시 사유)'],
+  ['COST_BASIS', '원가 근거 (원가단가·산출 근거)'], ['PROFIT_POSITIVE', '적자 아님 (예상 이익 ≥ 0)'], ['MIN_MARGIN', '최소 이익률 (인건비 대비 ≥ 기준값 %)'],
+];
+
 // 협회직군(standard_role_code) 목록 — 인력구분 매핑 preset·표시에 공용.
 const STD_ROLES = [
   ['IT_PM', 'IT PM'], ['DEV', '응용소프트웨어 개발자'], ['UIUX', 'UI/UX 개발자'],
@@ -181,6 +187,25 @@ const MASTERS = [
       { key: 'sort', label: '정렬', type: 'number' },
     ],
   },
+  {
+    // 수익성 확보 자가점검 항목(V38, 2026-12-14 사용자 요청) — 상세설명 팝업의 [확인 완료] · [저장] · [AI점검]이 이 항목으로 검사한다.
+    //   검사 규칙은 견적앱 코드에 있다(quote-actions.js SELF_RULES) — 여기서는 항목마다 규칙 · 기준값 · 차단/경고만 고른다
+    type: 'self_checks', label: '자가점검 항목', pk: 'id', scoped: false,
+    showInactive: true, // 사용 안 함 항목도 보여서 화면에서 켜고 끌 수 있게(최소 이익률 등)
+    list: ['title', ['rule_key', '검사 규칙', (v) => (SELF_RULE_PRESET.find(([k]) => k === v) || [, v])[1]],
+      ['param', '기준값', (v) => (v != null && v !== '' ? String(Number(v)) : '-')],
+      ['level', '처리', (v) => (v === 'WARN' ? '경고' : '차단')], 'active', 'sort'],
+    fields: [
+      { key: 'code', label: '코드', type: 'text', mono: true, required: true, unique: true },
+      { key: 'title', label: '항목명', type: 'text', required: true, full: true },
+      { key: 'description', label: '설명', type: 'text', full: true },
+      { key: 'rule_key', label: '검사 규칙', type: 'preset', required: true, options: SELF_RULE_PRESET },
+      { key: 'param', label: '기준값 (최소 이익률 %)', type: 'number' },
+      { key: 'level', label: '처리', type: 'preset', required: true, options: [['BLOCK', '차단 — 통과해야 확인·저장'], ['WARN', '경고 — 알리고 진행 여부를 묻는다']] },
+      { key: 'active', label: '사용', type: 'checkbox' },
+      { key: 'sort', label: '정렬', type: 'number' },
+    ],
+  },
   // 협회노임단가(sq_labor_standards)는 기준정보 > 협회노임단가(sq_labor_rate_lines)와 같은 내용이라 이 목록에서 뺐다(2026-11-10 사용자 요청).
   // 표는 지우지 않았다 — 구 섹션형 편집 화면(editor.js)이 아직 읽는다.
 ];
@@ -243,7 +268,7 @@ export async function renderMaster(root) {
       const all = await api.masterAll();
       MASTERS.forEach((m) => {
         if (!Array.isArray(all[m.type])) return;
-        counts[m.type] = all[m.type].filter((r) => !hasActive(m) || r.active).length;
+        counts[m.type] = all[m.type].filter((r) => !hasActive(m) || m.showInactive || r.active).length;
       });
     } catch { /* 건수는 참고용 */ }
     paintRail();
@@ -384,7 +409,7 @@ export async function renderMaster(root) {
         data = data.filter((r) => Number(r.year) === state.year);
       }
       // 사용 중지한 행은 보이지 않는다 (사용자 지정 — 되살리기는 DB 에서 active=1)
-      if (hasActive(m)) data = data.filter((r) => r.active);
+      if (hasActive(m) && !m.showInactive) data = data.filter((r) => r.active);
       if (m.fields.some((f) => f.options === 'company')) {
         // 네고율: 기업구분 선택지를 기업구분 마스터(사용 중, 정렬 순)에서 새로 받는다
         try {

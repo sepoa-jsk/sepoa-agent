@@ -82,3 +82,33 @@ test('할인 상태가 아예 없어도 전액 할인되지 않는다', () => {
   delete s.discount;
   assert.equal(recalcBlocks(s).final, 318200000);
 });
+
+// 전자인장 퍼블릭 클라우드 계열사 추가(2026-12-14) — 서비스 이용료(구간형) 합계 × 20% × 회사 수
+const saas = (addRow) => ({
+  type: { quote_type: 'BUILD', deployment: 'SAAS' }, basic: {},
+  discount: { mode: 'TARGET', value: null }, monthly_discount: { mode: 'TARGET', value: null },
+  blocks: [
+    { block_code: 'SETUP', items: [{ item_code: 'ESEAL_SAAS_SETUP', qty: 1, base_price: 3000000, proposed_price: 3000000 }] },
+    { block_code: 'SERVICE', recurring: true, items: [
+      { item_code: 'ESEAL_SAAS_S01', band: 'COUNT', band_qty: 150, qty: 1, base_price: 500000, proposed_price: 500000 },
+      { item_code: 'ESEAL_SAAS_BIA', qty: 1, base_price: 200000, proposed_price: 200000 },
+      addRow,
+    ] },
+  ],
+});
+
+test('SaaS 계열사 추가: 품목에서 고르면 서비스 이용료 × 20% × 회사 수 (부가 품목은 기준에서 뺀다)', () => {
+  const s = saas({ item_code: 'ESEAL_SAAS_ADD_CO', qty: 2, unit: '%', base_price: 20, proposed_price: 20 });
+  recalcBlocks(s);
+  const r = s.blocks[1].items[2];
+  assert.equal(r.base_price, 100000);
+  assert.equal(r.proposed_price, 100000);
+  assert.equal(r.unit, '개사');
+  assert.equal(r.amount, 200000);
+});
+
+test('SaaS 계열사 추가: 가격정책 기본정보에서 고른 행(코드 없이 이름만)도 20% 로', () => {
+  const s = saas({ name: '계열사 추가', qty: 1, base_price: null, proposed_price: 0 });
+  recalcBlocks(s);
+  assert.equal(s.blocks[1].items[2].proposed_price, 100000);
+});

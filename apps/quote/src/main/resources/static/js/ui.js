@@ -78,7 +78,7 @@ export function confirmModal({ title, message, okLabel = '확인', danger = fals
     closeOnBackdrop(back, () => { back.remove(); resolve(false); });
     back.appendChild(h('div', { class: 'modal' },
       h('div', { class: 'modal-head' }, title),
-      h('div', { class: 'modal-body' }, message),
+      h('div', { class: 'modal-body', style: 'white-space:pre-line' }, message),
       h('div', { class: 'modal-foot' }, cancel, ok)
     ));
     document.body.appendChild(back);

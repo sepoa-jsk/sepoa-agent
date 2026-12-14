@@ -4,7 +4,7 @@
 import { api as http } from '../../../api.js';
 import { h, toast } from '../../../ui.js';
 import { recalcBlocks, toBlocksPayload, previewHeader, discountPayload, monthlyDiscountPayload, svcFeeMissing, configMissing, priceMissingRows, zeroBlocks, focusZero } from './step3-config.js';
-import { downloadQuote, sealPreview, openSealWindow } from '../quote-actions.js';
+import { downloadQuote, sealPreview } from '../quote-actions.js';
 import { uploadPendingFiles } from './step1-basic.js';
 
 const num = (v) => Number(v) || 0;
@@ -70,8 +70,6 @@ export function reviewActions(state, wiz) {
       return;
     }
     publishBtn.disabled = true; publishBtn.textContent = '저장 중…';
-    // 인장시스템 신청 화면 창은 누르는 순간 열어 둔다 — 저장 · 전송을 기다린 뒤 열면 브라우저가 팝업으로 막는다
-    const win = openSealWindow();
     try {
       const payload = quotePayload(s);
       const { quote } = s.quoteId
@@ -81,10 +79,9 @@ export function reviewActions(state, wiz) {
       await uploadPendingFiles(s); // 저장 전에 담아 둔 파일(2026-11-03)
       wiz.finish(quote.id);
       location.hash = `#/quotes/${quote.id}`;
-      // 저장한 내용으로 인장시스템에 바로 날인요청을 보내고 신청 화면을 연다(2026-11-18 사용자 요청 — 저장 알림 · 날인 신청 창은 띄우지 않는다)
-      sealPreview(quote, { direct: true, win });
+      // 저장한 뒤 상세내용 확인 창을 띄운다 — [확인 · 인장시스템 연결]을 누르면 날인요청을 보내고 인장시스템 창을 연다(2026-12-14 사용자 요청)
+      sealPreview(quote, { detailOnly: true, confirm: true });
     } catch (err) {
-      if (win) win.close();
       publishBtn.disabled = false; publishBtn.textContent = '결재요청';
       toast(err.message, 'err');
     }

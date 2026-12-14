@@ -83,10 +83,28 @@ export const isMaintOps = (it) => /_ONP_MAINT_OPS$/.test(String(it.item_code || 
 export const MAINT_TITLE = '유지보수(1년 무상하자 이후 진행)';
 // 요율 품목(2026-12-02 경비관리 온프레미스) — 회사추가(동일 25% · 별도 50%) · 이중화·품질서버(25%).
 //   가격정책에는 단위 '%' · 기준단가 = 요율로 등록. 견적에서는 솔루션 블록의 다른 행 합계 × 요율이 단가, 수량 = 회사 수
-export const isPctItem = (it) => /_ONP_(ADD_SAME|ADD_SEP|HA)$/.test(String(it.item_code || ''));
+//   퍼블릭 클라우드 계열사 추가(…_SAAS_ADD_CO, 2026-12-14 전자인장) — 월 사용료(구간형 서비스 이용료 행) 합계 × 20% × 회사 수
+//   가격정책 기본정보에서 고른 행(품목코드 없이 이름 '계열사 추가')도 같다. 요율은 품목의 기준단가(%) — 없으면 20
+const isSaasPct = (it) => /_SAAS_ADD_CO$/.test(String(it.item_code || '')) || (!it.item_code && String(it.name || '').trim() === '계열사 추가');
+export const isPctItem = (it) => /_ONP_(ADD_SAME|ADD_SEP|HA)$/.test(String(it.item_code || '')) || isSaasPct(it);
+const isSvcFee = (it) => !!it.band || /_SAAS_S\d+$/.test(String(it.item_code || ''));
 // AI Platform — 기업구분별 고정가(기준단가 적용율 'AI')
 export const isAiItem = (it) => /_ONP_AI$/.test(String(it.item_code || ''));
 function applyPctItems(state) {
+  const saasRows = (state.blocks || []).flatMap((b) => b.items || []).filter(isSaasPct);
+  if (saasRows.length) {
+    let baseSum = 0, propSum = 0;
+    for (const b of state.blocks || []) for (const it of b.items || []) {
+      if (!isSvcFee(it) || isSaasPct(it)) continue;
+      baseSum += num(it.base_price) * num(it.qty); propSum += num(it.proposed_price) * num(it.qty);
+    }
+    for (const it of saasRows) {
+      if (it.pct_rate == null) it.pct_rate = it.unit === '%' && num(it.base_price) > 0 ? num(it.base_price) : 20;
+      if (it.unit === '%' || !it.unit) it.unit = '개사';
+      it.base_price = Math.round((baseSum * num(it.pct_rate)) / 100);
+      it.proposed_price = Math.round((propSum * num(it.pct_rate)) / 100);
+    }
+  }
   for (const b of state.blocks || []) {
     if (b.block_code !== 'SOLUTION') continue;
     const rows = b.items || [];
@@ -95,7 +113,7 @@ function applyPctItems(state) {
     // 요율 기준은 솔루션 공급가 — 같은 블록에 든 3rd party(응용소프트웨어: 인증 툴킷 등)는 뺀다(2026-12-07, 전자인장)
     for (const it of rows) if (!isPctItem(it) && it.category !== '응용소프트웨어') { baseSum += num(it.base_price) * num(it.qty); propSum += num(it.proposed_price) * num(it.qty); }
     for (const it of rows) {
-      if (!isPctItem(it)) continue;
+      if (!isPctItem(it) || isSaasPct(it)) continue;
       if (it.pct_rate == null) it.pct_rate = num(it.base_price); // 처음 넣은 행 — 기준단가 자리의 요율
       if (it.unit === '%') it.unit = /_HA$/.test(it.item_code) ? '식' : '개사';
       it.base_price = Math.round((baseSum * num(it.pct_rate)) / 100);
@@ -1084,6 +1102,10 @@ export async function renderStep3(root, state, wiz) {
           const x = list.find((y) => y.sub === e.target.value);
           r.name = e.target.value;
           if (x && x.desc) { r.spec = x.desc; spec.value = x.desc; spec.rows = lines(x.desc); }
+          // 세부를 고르면 가격정책 금액(고른 서비스 칸)을 바로 넣고, 요율 행(계열사 추가)도 알아보게 표를 다시 그린다(2026-12-14)
+          const price = catalog ? policyPrice(policyItems, r, quoteService(wiz.get(), catalog.services)) : null;
+          if (price != null) { r.base_price = price; r.proposed_price = price; }
+          if (price != null || isPctItem(r)) { recalcBlocks(wiz.get()); wiz.patch({}); repaintLeft(); return; }
           touched();
         } },
         ...(r.name ? [] : [h('option', { value: '', selected: true, disabled: true }, '세부 선택')]),

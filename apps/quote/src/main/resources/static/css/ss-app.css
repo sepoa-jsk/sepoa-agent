@@ -369,7 +369,6 @@ tr.qz-zero td:first-child { opacity: 1; }
 .q2-dt__hint { margin-top: 6px; font-size: 11.5px; color: #8A94A6; }
 .q2-dt__ctx { display: flex; flex-wrap: wrap; gap: 4px 14px; padding: 7px 10px; font-size: 12px; color: #64748B; background: var(--ss-head-bg); border: 1px solid #E5E7EB; border-radius: 4px; }
 .q2-dt__ctx b { color: var(--ss-ink); font-weight: 600; }
-.q2-dt__tk { display: inline-flex; align-items: center; gap: 3px; margin-left: 8px; font-size: 11px; color: #64748B; }
 .q2-dt__res { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; margin-top: 10px; font-size: 13px; color: var(--ss-ink-2); }
 .q2-dt__res b { font-size: 15px; } .q2-dt__res b.pos { color: #0A7A45; } .q2-dt__res b.neg { color: var(--ss-red, #FF5252); }
 .q2-dt__res i { font-style: normal; font-size: 11px; color: #8A94A6; }
@@ -377,5 +376,28 @@ tr.qz-zero td:first-child { opacity: 1; }
 .q2-dt__badge--ok { background: #E7F8EF; color: #0A7A45; border-color: #A7E3C3; }
 .q2-dt__badge--warn { background: #FFF4E5; color: #9A5B00; border-color: #F5C98A; }
 .q2-dt__badge--bad { background: #FFF1F2; color: #BE123C; border-color: #FDA4AF; }
-.q2-dt__reason { margin-top: 8px; padding: 8px 10px; border-radius: 4px; background: #FFF4E5; border: 1px solid #F5C98A; }
-.q2-dt__reason-h { font-size: 12px; font-weight: 600; color: #7A4A00; }
+.q2-dt__reason { margin-top: 6px; }
+.q2-dt__reason-h { font-size: 11px; font-weight: 600; color: #B45309; margin-bottom: 2px; }
+/* 상세설명 — 원가 산정 행 · 수익성 확보 자가점검 · 원가 산출 근거(2026-12-14) */
+.q2-dt__ph { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; font-weight: 600; color: var(--ss-ink-2); margin-bottom: 4px; }
+.q2-dt__del { border: 0; background: none; color: #94A3B8; font-size: 15px; line-height: 1; cursor: pointer; padding: 0 4px; }
+.q2-dt__del:hover:not(:disabled) { color: var(--ss-red, #FF5252); } .q2-dt__del:disabled { opacity: .3; cursor: default; }
+.q2-dt__tag { margin-left: 4px; font-size: 10px; font-weight: 600; padding: 1px 6px; border-radius: 3px; background: #EEF2FF; color: #4338CA; }
+.q2-dt__tag--manual { background: #FFFBEB; color: #B45309; }
+.q2-dt__profit .q2-dt__hint { margin-top: 4px; }
+/* 자가점검 — 입력값으로 판정한 3항목(2026-12-14) */
+.q2-dt__chips { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+.q2-dt__chip { font-size: 11px; font-weight: 600; padding: 1px 8px; border-radius: 10px; border: 1px solid; }
+.q2-dt__chip--ok { background: #E7F8EF; color: #0A7A45; border-color: #A7E3C3; }
+.q2-dt__chip--bad { background: #FFF1F2; color: #BE123C; border-color: #FDA4AF; }
+.q2-dt__chip--warn { background: #FFFBEB; color: #B45309; border-color: #FCD34D; }
+/* [AI점검] 창(2026-12-14) — 자가점검 항목별 판정 + AI 검토 의견 */
+.q2-ai { width: 640px; max-width: 100%; font-size: 12px; }
+.q2-ai__head { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; font-weight: 600; }
+.q2-ai__detail { color: var(--ss-text-sub, #64748B); font-size: 11px; margin-top: 2px; }
+.q2-ai__h { font-weight: 600; margin: 12px 0 4px; }
+.q2-ai__opinion { border: 1px solid var(--ss-line, #E2E8F0); border-radius: 4px; background: #F8FAFC; padding: 8px 10px; line-height: 1.6; min-height: 40px; }
+.q2-ai__wait { color: var(--ss-text-sub, #64748B); }
+.q2-ai__err { color: #BE123C; }
+/* 팝업 안 여러 줄 입력칸 — .ss-input 의 한 줄 높이(32px) 대신 rows 만큼(2026-12-14) */
+.q2-seal textarea.ss-input { height: auto; padding: 6px 10px; line-height: 1.5; }
