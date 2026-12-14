@@ -66,8 +66,8 @@ def load_all() -> None:
     """
     import importlib
 
-    from . import blog, common, daily_work
+    from . import blog, common, daily_work, quote
 
     if not _REGISTRY:
-        for m in (common, blog, daily_work):
+        for m in (common, blog, daily_work, quote):
             importlib.reload(m)

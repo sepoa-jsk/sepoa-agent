@@ -79,3 +79,17 @@ def test_task_list_shows_plan(client):
     assert ids["common.echo"]["status"] == "ready"
     assert ids["blog.write_draft"]["status"] == "planned"
     assert ids["daily_work.judge_anomaly"]["status"] == "planned"
+
+
+def test_quote_review_report_stub(client):
+    r = client.post("/v1/tasks/quote.review_report", headers=H, json={"input": {
+        "report": "[견적서 상신 결재상세내역 보고]\n1. 기본 정보\n- 구분: 온프레미스",
+        "checks": [{"title": "공수 관리 원칙 준수", "ok": False, "level": "BLOCK", "detail": "사유 없음"}]}})
+    assert r.status_code == 200
+    out = r.json()["output"]
+    assert out["stub"] is True and out["opinion"].startswith("[STUB]")
+
+
+def test_quote_review_report_needs_report(client):
+    r = client.post("/v1/tasks/quote.review_report", headers=H, json={"input": {"report": ""}})
+    assert r.status_code == 422
