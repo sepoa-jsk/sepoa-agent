@@ -1664,13 +1664,13 @@ export async function renderStep3(root, state, wiz) {
     const unitTag = (k) => h('span', { style: 'align-self:center;font-size:13px;width:14px' }, BAND_KINDS[k][1]);
 
     // 독립인프라
-    //   전자인장은 12/14 개정에서 이름이 'Private Cloud'(ESEAL_SAAS_INFRA)로 바뀌었다 — 코드로도 찾는다
-    const infraHits = allRows().filter(({ r }) => /^독립인프라/.test(String(r.name || '')) || /^ESEAL_SAAS_INFRA$/.test(String(r.item_code || ''))
+    //   전자인장(12/14) · 경비정산(12/15)은 이름이 'Private Cloud'(…_SAAS_INFRA)로 바뀌었다 — 코드로도 찾는다
+    const infraHits = allRows().filter(({ r }) => /^독립인프라/.test(String(r.name || '')) || /_SAAS_INFRA$/.test(String(r.item_code || ''))
       || /^Private Cloud$/i.test(String(r.name || '').trim()));
     const infraItem = (svc && catalog.items.find((x) => x.name === `독립인프라(${svc.label})`))
       || catalog.items.find((x) => x.active !== 0 && String(x.name || '').trim() === '독립인프라') // 서비스 구분 없는 독립인프라(경비관리)
-      || catalog.items.find((x) => x.active !== 0 && x.code === 'ESEAL_SAAS_INFRA');
-    const infraLabel = infraItem && infraItem.code === 'ESEAL_SAAS_INFRA' ? infraItem.name : '독립인프라';
+      || catalog.items.find((x) => x.active !== 0 && /_SAAS_INFRA$/.test(String(x.code || '')));
+    const infraLabel = infraItem && /_SAAS_INFRA$/.test(String(infraItem.code || '')) && !/^독립인프라/.test(String(infraItem.name || '')) ? infraItem.name : '독립인프라';
     const infraSel = dis(h('input', { type: 'checkbox', checked: infraHits.length > 0, onchange: (e) => {
       if (!e.target.checked) {
         for (const { b, r } of infraHits) { const i = b.items.indexOf(r); if (i >= 0) b.items.splice(i, 1); }
