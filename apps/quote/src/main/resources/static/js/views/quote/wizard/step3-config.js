@@ -83,8 +83,8 @@ export const isMaintOps = (it) => /_ONP_MAINT_OPS$/.test(String(it.item_code || 
 export const MAINT_TITLE = '유지보수(1년 무상하자 이후 진행)';
 // 요율 품목(2026-12-02 경비관리 온프레미스) — 회사추가(동일 25% · 별도 50%) · 이중화·품질서버(25%).
 //   가격정책에는 단위 '%' · 기준단가 = 요율로 등록. 견적에서는 솔루션 블록의 다른 행 합계 × 요율이 단가, 수량 = 회사 수
-//   퍼블릭 클라우드 계열사 추가(…_SAAS_ADD_CO, 2026-12-14 전자인장) — 월 사용료(구간형 서비스 이용료 행) 합계 × 20% × 회사 수
-//   가격정책 기본정보에서 고른 행(품목코드 없이 이름 '계열사 추가')도 같다. 요율은 품목의 기준단가(%) — 없으면 20
+//   퍼블릭 클라우드 계열사 추가(…_SAAS_ADD_CO, 2026-12-14 전자인장) — 월 사용료(구간형 서비스 이용료 행) 합계 × 25% × 회사 수(12/14 개정, 처음은 20%)
+//   가격정책 기본정보에서 고른 행(품목코드 없이 이름 '계열사 추가')도 같다. 요율은 품목의 기준단가(%) — 없으면 25
 const isSaasPct = (it) => /_SAAS_ADD_CO$/.test(String(it.item_code || '')) || (!it.item_code && String(it.name || '').trim() === '계열사 추가');
 export const isPctItem = (it) => /_ONP_(ADD_SAME|ADD_SEP|HA)$/.test(String(it.item_code || '')) || isSaasPct(it);
 const isSvcFee = (it) => !!it.band || /_SAAS_S\d+$/.test(String(it.item_code || ''));
@@ -99,7 +99,7 @@ function applyPctItems(state) {
       baseSum += num(it.base_price) * num(it.qty); propSum += num(it.proposed_price) * num(it.qty);
     }
     for (const it of saasRows) {
-      if (it.pct_rate == null) it.pct_rate = it.unit === '%' && num(it.base_price) > 0 ? num(it.base_price) : 20;
+      if (it.pct_rate == null) it.pct_rate = it.unit === '%' && num(it.base_price) > 0 ? num(it.base_price) : 25;
       if (it.unit === '%' || !it.unit) it.unit = '개사';
       it.base_price = Math.round((baseSum * num(it.pct_rate)) / 100);
       it.proposed_price = Math.round((propSum * num(it.pct_rate)) / 100);
@@ -1664,9 +1664,13 @@ export async function renderStep3(root, state, wiz) {
     const unitTag = (k) => h('span', { style: 'align-self:center;font-size:13px;width:14px' }, BAND_KINDS[k][1]);
 
     // 독립인프라
-    const infraHits = allRows().filter(({ r }) => /^독립인프라/.test(String(r.name || '')));
+    //   전자인장은 12/14 개정에서 이름이 'Private Cloud'(ESEAL_SAAS_INFRA)로 바뀌었다 — 코드로도 찾는다
+    const infraHits = allRows().filter(({ r }) => /^독립인프라/.test(String(r.name || '')) || /^ESEAL_SAAS_INFRA$/.test(String(r.item_code || ''))
+      || /^Private Cloud$/i.test(String(r.name || '').trim()));
     const infraItem = (svc && catalog.items.find((x) => x.name === `독립인프라(${svc.label})`))
-      || catalog.items.find((x) => x.active !== 0 && String(x.name || '').trim() === '독립인프라'); // 서비스 구분 없는 독립인프라(경비관리)
+      || catalog.items.find((x) => x.active !== 0 && String(x.name || '').trim() === '독립인프라') // 서비스 구분 없는 독립인프라(경비관리)
+      || catalog.items.find((x) => x.active !== 0 && x.code === 'ESEAL_SAAS_INFRA');
+    const infraLabel = infraItem && infraItem.code === 'ESEAL_SAAS_INFRA' ? infraItem.name : '독립인프라';
     const infraSel = dis(h('input', { type: 'checkbox', checked: infraHits.length > 0, onchange: (e) => {
       if (!e.target.checked) {
         for (const { b, r } of infraHits) { const i = b.items.indexOf(r); if (i >= 0) b.items.splice(i, 1); }
@@ -1770,7 +1774,7 @@ export async function renderStep3(root, state, wiz) {
             need(qtyIn, bandRow && bandRow.band && (bandRow.band_qty == null || bandRow.band_qty === '')), qtyUnit)),
         // 부가 항목 — 체크하면 행을 넣고, 풀면 뺀다(2026-11-02 사용자 요청: 드롭다운보다 체크박스가 편하다)
         field('부가 항목', false, h('div', { class: 'qz-checks' },
-          h('label', {}, infraSel, '독립인프라'), h('label', {}, biaSel, 'Poa-BiA'), h('label', {}, custSel, '커스터마이징'))),
+          h('label', {}, infraSel, infraLabel), h('label', {}, biaSel, 'Poa-BiA'), h('label', {}, custSel, '커스터마이징'))),
         field('내부 연계', false, sections.length
           ? h('div', { class: 'qz-checks' }, ...checks.map(([cb, sec]) => h('label', {}, cb, sec.title.replace(/\(.*\)$/, ''))))
           : h('span', { class: 'ss-detailbar__note' }, '연계 항목이 없습니다'))));
