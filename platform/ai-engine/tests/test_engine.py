@@ -93,3 +93,28 @@ def test_quote_review_report_stub(client):
 def test_quote_review_report_needs_report(client):
     r = client.post("/v1/tasks/quote.review_report", headers=H, json={"input": {"report": ""}})
     assert r.status_code == 422
+
+
+def test_quote_verify_checks_stub(client):
+    r = client.post("/v1/tasks/quote.verify_checks", headers=H, json={"input": {
+        "report": "[견적서 상신 결재상세내역 보고]",
+        "items": [{"code": "AI_NUMBERS", "title": "손익 수치 정합성", "prompt": "숫자를 다시 계산하라", "level": "BLOCK"},
+                  {"code": "AI_RISK", "title": "특이사항 위험", "prompt": "위험을 보라", "level": "WARN"}]}})
+    assert r.status_code == 200
+    out = r.json()["output"]
+    assert out["stub"] is True
+    assert [x["code"] for x in out["results"]] == ["AI_NUMBERS", "AI_RISK"]
+    assert all(x["ok"] and x["judged"] for x in out["results"])
+
+
+def test_quote_verify_checks_needs_items(client):
+    r = client.post("/v1/tasks/quote.verify_checks", headers=H, json={"input": {"report": "x", "items": []}})
+    assert r.status_code == 422
+
+
+def test_quote_verify_parse_missing_item_is_fail():
+    from app.tasks.quote import _parse_results
+    got = _parse_results('설명 {"results":[{"code":"A","ok":true,"reason":"맞음"},{"code":"B","ok":"yes"}]} 끝')
+    assert got["A"] == {"ok": True, "reason": "맞음"}
+    assert got["B"]["ok"] is False  # true 가 아니면 부적합
+    assert _parse_results("JSON 아님") == {}
