@@ -70,6 +70,9 @@ public class MasterController {
         // 수익성 확보 자가점검 항목(V38, 2026-12-14) — 검사 규칙(rule_key)은 견적앱 코드에 있고 여기서는 고르기만 한다
         TABLES.put("self_checks", new Meta("sq_self_checks", "id", "sort, id",
                 List.of("code", "title", "description", "rule_key", "param", "level", "active", "sort")));
+        // 결재요청 전 AI 검증 항목(V42, 2026-12-16) — 기준정보 > AI 검증 항목(#/ai-checks)이 쓴다
+        TABLES.put("ai_checks", new Meta("sq_ai_checks", "id", "sort, id",
+                List.of("code", "title", "description", "prompt", "solution", "level", "active", "sort")));
         // 고객사는 V4 에서 새로 만든 표다 (Node 에는 없다 — API-spec 3절 J ④)
         // solutions(사용 솔루션, V12) · kind · via_code(종류 · 경유 업체, V15)는 보낸 경우에만 쓴다 — 칸이 없는 DB 에서는 화면이 보내지 않는다
         TABLES.put("customers", new Meta("sq_mst_customer", "id", "sort, name",

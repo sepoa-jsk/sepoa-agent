@@ -13,6 +13,7 @@ import { renderTemplates } from './views/templates.js';
 import { renderCustomers } from './views/customers.js';
 import { renderConditions } from './views/conditions.js';
 import { renderRisk } from './views/risk.js';
+import { renderAiChecks } from './views/ai-checks.js';
 import { renderTco } from './views/tco.js';
 import { renderDispatch } from './views/dispatch.js';
 import { renderUsers } from './views/users.js';
@@ -69,6 +70,7 @@ const routes = [
   { re: /^#\/templates$/, admin: true, view: () => renderTemplates(viewEl()) },
   { re: /^#\/conditions$/, admin: true, view: () => renderConditions(viewEl()) },
   { re: /^#\/risk$/, admin: true, view: () => renderRisk(viewEl()) },
+  { re: /^#\/ai-checks$/, admin: true, view: () => renderAiChecks(viewEl()) },
   { re: /^#\/tco$/, view: () => renderTco(viewEl()) },
   { re: /^#\/dispatch$/, view: () => renderDispatch(viewEl()) },
   { re: /^#\/users$/, admin: true, view: () => renderUsers(viewEl()) },
@@ -115,6 +117,7 @@ async function router() {
     : hash.startsWith('#/templates') ? 'templates'
     : hash.startsWith('#/conditions') ? 'term'
     : hash.startsWith('#/risk') ? 'risk'
+    : hash.startsWith('#/ai-checks') ? 'ai-checks'
     : hash.startsWith('#/tco') ? 'tco'
     : hash.startsWith('#/dispatch') ? 'dispatch'
     : hash.startsWith('#/users') ? 'user'

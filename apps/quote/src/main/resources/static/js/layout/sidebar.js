@@ -25,6 +25,7 @@ export const MENU = [
     { nav: 'labor-rates', label: '협회노임단가', href: '#/labor-rates', admin: true },
     { nav: 'term', label: '견적조건 문구', href: '#/conditions', admin: true },
     { nav: 'templates', label: '견적 템플릿', href: '#/templates', admin: true },
+    { nav: 'ai-checks', label: 'AI 검증 항목', href: '#/ai-checks', admin: true }, // 2026-12-16 결재요청 전 AI 검증 프롬프트
   ] },
   { group: '시스템관리', items: [
     { nav: 'user', label: '사용자관리', href: '#/users', admin: true, system: true },

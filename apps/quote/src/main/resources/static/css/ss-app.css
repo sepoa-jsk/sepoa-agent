@@ -399,5 +399,17 @@ tr.qz-zero td:first-child { opacity: 1; }
 .q2-ai__opinion { border: 1px solid var(--ss-line, #E2E8F0); border-radius: 4px; background: #F8FAFC; padding: 8px 10px; line-height: 1.6; min-height: 40px; }
 .q2-ai__wait { color: var(--ss-text-sub, #64748B); }
 .q2-ai__err { color: #BE123C; }
+/* 기준정보 > AI 검증 항목 (2026-12-16) */
+.q2-aic__prompt { width: 100%; min-height: 240px; resize: vertical; font-family: var(--ss-mono, Consolas, monospace); font-size: 12px; line-height: 1.6; padding: 8px; height: auto; }
+.q2-aic__count { font-weight: 400; color: var(--ss-text-sub, #64748B); font-size: 11px; }
+.q2-aic__test { margin-top: 16px; border-top: 1px solid var(--ss-line, #E2E8F0); padding-top: 12px; font-size: 12px; }
+.q2-aic__out:not(:empty) { margin-top: 8px; border: 1px solid var(--ss-line, #E2E8F0); border-radius: 4px; background: #F8FAFC; padding: 8px 10px; }
+.q2-aic__report { white-space: pre-wrap; font-size: 11px; max-height: 240px; overflow: auto; margin: 4px 0 0; }
+/* 결재요청 전 AI 검증 결과 표 */
+.q2-aiv td { vertical-align: top; }
+.q2-aiv__gate { margin-top: 8px; padding: 6px 10px; border-radius: 4px; font-weight: 600; }
+.q2-aiv__gate--ok { background: #ECFDF5; color: #047857; }
+.q2-aiv__gate--warn { background: #FFFBEB; color: #B45309; }
+.q2-aiv__gate--bad { background: #FFF1F2; color: #BE123C; }
 /* 팝업 안 여러 줄 입력칸 — .ss-input 의 한 줄 높이(32px) 대신 rows 만큼(2026-12-14) */
 .q2-seal textarea.ss-input { height: auto; padding: 6px 10px; line-height: 1.5; }

@@ -550,6 +550,53 @@ export async function sealPreview(quote, opts = {}) {
         ...(r.stub ? [h('div', { class: 'q2-ai__detail' }, '※ AI 엔진이 시험(stub) 모드라 실제 의견이 아닙니다.')] : [])))
       .catch((err) => opinion.replaceChildren(h('span', { class: 'q2-ai__err' }, `AI 의견을 받지 못했습니다 — ${err.message}`)));
   } }, 'AI점검');
+  // 결재요청 전 AI 검증(2026-12-16 사용자 요청 — 강제) — 기준정보 'AI 검증 항목'의 사용 중 항목 · 프롬프트로 보고내역을 검증한다.
+  //   차단 항목이 부적합이거나 판정을 못 받으면(AI 엔진 오류 포함) 막는다. 경고만 부적합이면 진행 여부를 묻는다. 모두 적합이면 바로 통과.
+  //   통과면 true. 결과 창을 닫거나(× · 바깥 · Esc) 막히면 false
+  const aiVerifyGate = () => new Promise((resolve) => {
+    let done = false;
+    let am = null;
+    const watch = new MutationObserver(() => { if (am && !am.back.isConnected) finish(false); });
+    const onKey = (e) => { if (e.key === 'Escape' && !document.querySelector('.modal-alert')) { e.stopPropagation(); finish(false); } };
+    function finish(v) {
+      if (done) return;
+      done = true;
+      watch.disconnect();
+      document.removeEventListener('keydown', onKey, true);
+      am?.close();
+      resolve(v);
+    }
+    const box = h('div', { class: 'q2-ai' }, h('span', { class: 'q2-ai__wait' }, 'AI 엔진이 결재요청 전 검증을 하고 있습니다…'));
+    const goBtn = h('button', { class: 'btn btn-primary', style: 'display:none', onclick: () => finish(true) }, '그래도 진행');
+    am = openModal({ title: '결재요청 전 AI 검증', body: box, footer: [h('button', { class: 'btn', onclick: () => finish(false) }, '닫기'), goBtn] });
+    watch.observe(document.body, { childList: true });
+    document.addEventListener('keydown', onKey, true);
+    api.sealAiVerify(q.id, { report: plainReport(), checks: checks() }).then((r) => {
+      if (done) return;
+      const rs = r.results || [];
+      const bad = rs.filter((x) => !x.ok && x.level !== 'WARN');
+      const warn = rs.filter((x) => !x.ok && x.level === 'WARN');
+      if (!bad.length && !warn.length) { finish(true); return; }
+      const [gt, gk] = bad.length ? ['결재요청을 할 수 없습니다 — 차단 항목을 고친 뒤 다시 [확인 완료]를 눌러 주세요.', 'bad']
+        : ['경고 항목이 있습니다. 확인 후 진행할 수 있습니다.', 'warn'];
+      box.replaceChildren(
+        h('table', { class: 'ss-grid q2-aiv', style: 'width:100%' },
+          h('colgroup', {}, h('col', { style: 'width:72px' }), h('col', {}), h('col', { style: 'width:52px' })),
+          h('thead', {}, h('tr', {}, ...['결과', '검증 항목 · 사유', '처리'].map((t) => h('th', {}, t)))),
+          h('tbody', {}, ...rs.map((x) => h('tr', {},
+            h('td', { style: 'text-align:center' }, h('span', { class: `q2-dt__chip q2-dt__chip--${x.ok ? 'ok' : x.level === 'WARN' ? 'warn' : 'bad'}` },
+              x.ok ? '✓ 적합' : x.judged === false ? '? 판정 불가' : '✕ 부적합')),
+            h('td', {}, h('div', { style: 'font-weight:600' }, x.title), h('div', { class: 'q2-ai__detail', style: 'line-height:1.5' }, x.reason || '')),
+            h('td', { style: 'text-align:center' }, x.level === 'WARN' ? '경고' : '차단'))))),
+        h('div', { class: `q2-aiv__gate q2-aiv__gate--${gk}` }, gt),
+        ...(r.stub ? [h('div', { class: 'q2-ai__detail' }, '※ AI 엔진이 시험(stub) 모드라 실제 판정이 아닙니다.')] : []));
+      if (!bad.length) goBtn.style.display = '';
+    }).catch((err) => {
+      if (done) return;
+      box.replaceChildren(h('div', { class: 'q2-ai__err' }, `AI 검증을 하지 못했습니다 — ${err.message}`),
+        h('div', { class: 'q2-aiv__gate q2-aiv__gate--bad' }, '결재요청 전 AI 검증은 건너뛸 수 없습니다. AI 엔진이 정상일 때 다시 [확인 완료]를 눌러 주세요.'));
+    });
+  });
   // [상세설명] 버튼(2026-11-20 사용자 요청) — 예전 날인 신청 창의 상세설명만 띄워 고치고 저장한다. 저장한 내용은 [결재요청] 때 그대로 보낸다
   if (opts.detailOnly) {
     let dm;
@@ -580,6 +627,8 @@ export async function sealPreview(quote, opts = {}) {
       if (confirmed) return;
       if (await costBlocked()) return;
       confirmBtn.disabled = true;
+      // 자가점검(로직)을 통과하면 AI 검증(강제) — 막히면 확인되지 않는다
+      if (!(await aiVerifyGate())) { confirmBtn.disabled = false; return; }
       try {
         await api.saveSealDetail(q.id, { detail: data.detail, sealKind: data.sealKind, docSeal: data.docSeal, medium: data.medium,
           cost: costOut() });
