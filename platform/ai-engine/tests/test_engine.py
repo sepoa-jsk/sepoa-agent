@@ -118,3 +118,31 @@ def test_quote_verify_parse_missing_item_is_fail():
     assert got["A"] == {"ok": True, "reason": "맞음"}
     assert got["B"]["ok"] is False  # true 가 아니면 부적합
     assert _parse_results("JSON 아님") == {}
+
+
+def test_cli_parse_success_and_errors():
+    import json
+
+    import pytest
+
+    from app.llm import LlmError, _parse_cli
+    ok = json.dumps({"type": "result", "is_error": False, "result": "적합",
+                     "usage": {"input_tokens": 10, "cache_read_input_tokens": 5, "output_tokens": 3},
+                     "modelUsage": {"claude-sonnet-5-5": {}}})
+    r = _parse_cli(ok, "", 0, "claude-sonnet-5-5")
+    assert (r.text, r.model, r.input_tokens, r.output_tokens, r.stub) == ("적합", "cli:claude-sonnet-5-5", 15, 3, False)
+    expired = json.dumps({"is_error": True, "api_error_status": 401, "result": "Failed to authenticate."})
+    with pytest.raises(LlmError, match="/login"):
+        _parse_cli(expired, "", 0, "m")
+    with pytest.raises(LlmError, match="CLI 오류"):
+        _parse_cli("", "boom", 1, "m")
+
+
+def test_cli_mode_missing_executable():
+    import pytest
+
+    from app.config import Settings
+    from app.llm import LlmError, complete
+    s = Settings(ai_engine_token="t", llm_mode="cli", claude_cli="no-such-claude-cli-xyz")
+    with pytest.raises(LlmError, match="찾지 못했습니다"):
+        complete(s, system="s", prompt="p")

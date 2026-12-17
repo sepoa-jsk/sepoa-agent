@@ -13,8 +13,11 @@ class Settings(BaseSettings):
     # 토큰 없이 열린 AI 엔진은 사내망 누구나 LLM 비용을 쓰게 만든다.
     ai_engine_token: str = ""
 
-    llm_mode: Literal["stub", "anthropic"] = "stub"
+    llm_mode: Literal["stub", "anthropic", "cli"] = "stub"
     anthropic_api_key: str = ""
+    # cli 모드(테스트 기간, 2026-12-16) — API 키 없이 이 PC 에 로그인된 Claude Code CLI(`claude -p`)로 부른다
+    claude_cli: str = "claude"
+    claude_cli_timeout: int = 110  # 견적앱이 120초에 끊는다 — 그 전에 알맞은 오류로
     ai_model: str = "claude-sonnet-5-5"
     ai_max_tokens: int = 2048
 
