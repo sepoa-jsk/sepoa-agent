@@ -1,7 +1,7 @@
 import { api } from '../api.js';
 import { store } from '../app.js';
 import { h, toast, clear, resizableColumns, numInput, won, openModal, previewControls } from '../ui.js';
-import { BAND_KINDS, bandOf, bandLine, bandUnitOf, bandKindOf, POLICY_GROUPS, policyGroup, payPlanDefault } from './quote/wizard/step3-config.js';
+import { BAND_KINDS, bandOf, hasOrderAdd, bandLine, bandUnitOf, bandKindOf, POLICY_GROUPS, policyGroup, payPlanDefault } from './quote/wizard/step3-config.js';
 import { laborBase } from './quote/pickers.js';
 
 // 견적 템플릿 관리(ADMIN) — 2026-10-29 다시 만듦.
@@ -348,7 +348,7 @@ export async function renderTemplates(root) {
         ? h('td', { class: 'ss-cell--input' }, h('div', { style: 'display:flex;gap:4px;align-items:center' },
           h('select', { class: 'ss-cellinput', 'aria-label': '인원·건수 구분', style: 'text-align:center;width:72px;flex:none',
             onchange: (e) => { r.band_key = e.target.value; bandUnit.textContent = BAND_KINDS[r.band_key][1]; paintPrice(); } },
-          ...Object.entries(BAND_KINDS).filter(([k]) => variants.some((v) => bandKey(v) === k))
+          ...Object.entries(BAND_KINDS).filter(([k]) => variants.some((v) => bandKey(v) === k) && !(k === 'ORDER' && hasOrderAdd(variants)))
             .map(([k, [label]]) => h('option', { value: k, selected: (r.band_key || 'USER') === k }, label))),
           numInput(r.band_qty ?? 1, (v) => { r.band_qty = v === '' ? null : Number(v); paintPrice(); },
             { class: 'ss-cellinput', 'aria-label': '인원·건수', style: 'text-align:right;flex:1;min-width:0' }),
@@ -483,7 +483,7 @@ export async function renderTemplates(root) {
         ? h('td', { class: 'ss-cell--input' }, h('div', { style: 'display:flex;gap:4px;align-items:center' },
           h('select', { class: 'ss-cellinput', 'aria-label': '인원·건수 구분', style: 'text-align:center;width:72px;flex:none',
             onchange: (e) => { r.band_key = e.target.value; bandUnit.textContent = BAND_KINDS[r.band_key][1]; unitTd.textContent = BAND_KINDS[r.band_key][1]; } },
-          ...Object.entries(BAND_KINDS).filter(([k]) => variants.some((v) => bandKey(v) === k))
+          ...Object.entries(BAND_KINDS).filter(([k]) => variants.some((v) => bandKey(v) === k) && !(k === 'ORDER' && hasOrderAdd(variants)))
             .map(([k, [label]]) => h('option', { value: k, selected: (r.band_key || 'USER') === k }, label))),
           numInput(r.band_qty ?? 1, (v) => { r.band_qty = v === '' ? null : Number(v); },
             { class: 'ss-cellinput', 'aria-label': '인원·건수', style: 'text-align:right;flex:1;min-width:0' }),

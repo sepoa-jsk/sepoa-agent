@@ -291,13 +291,13 @@ public class QuoteCalcController {
 
     private static void applyBand(Map<String, Object> it, Object bandKey, Object bandQty, List<Map<String, Object>> variants) {
         if (variants == null || variants.isEmpty()) return;
-        String band = "COUNT".equals(bandKey) || "COMPANY".equals(bandKey) ? (String) bandKey : "USER"; // COMPANY — 회사 수(2026-11-04)
+        String band = "COUNT".equals(bandKey) || "COMPANY".equals(bandKey) || "ORDER".equals(bandKey) ? (String) bandKey : "USER"; // COMPANY — 회사 수(2026-11-04) · ORDER — 발주 건수(2026-12-17)
         double n = bandQty == null ? 1 : Js.toNumber(bandQty);
         it.put("band", band);
         it.put("band_qty", Js.json(n));
         Object price = null;
         for (Map<String, Object> v : variants) {
-            String k = "COUNT".equals(v.get("key")) || "COMPANY".equals(v.get("key")) ? (String) v.get("key") : "USER";
+            String k = "COUNT".equals(v.get("key")) || "COMPANY".equals(v.get("key")) || "ORDER".equals(v.get("key")) ? (String) v.get("key") : "USER";
             if (!k.equals(band) || n < Js.toNumber(v.get("min_qty"))) continue;
             if (v.get("max_qty") != null && n > Js.toNumber(v.get("max_qty"))) continue;
             // 추가 1단위당 금액(V20 step_price) — 끝 없는 구간에서 시작 수를 넘는 만큼 더한다

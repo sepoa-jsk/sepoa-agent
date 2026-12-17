@@ -277,6 +277,7 @@ public class QuoteExcel {
         double bBase = 0, bProposed = 0, bAmount = 0;
         for (int i = 0; !isLabor && i < items.size(); i++) {
             String note = str(items.get(i).get("note"));
+            String fullNote = note;
             note = note.split("\\|")[0]; // '|ALT:…' — 안 쓴 요금 기준은 싣지 않는다
             if (!note.startsWith("BAND:")) continue;
             int n = 0;
@@ -284,7 +285,7 @@ public class QuoteExcel {
                     : str(items.get(i + 1 + n).get("item_code")).matches(".*_SAAS_M\\d+$") && num(items.get(i + 1 + n).get("qty")) == 0)) n++;
             if (n == 0) continue;
             String[] parts = note.split(":");
-            boolean count = parts.length > 1 && "COUNT".equals(parts[1]);
+            boolean count = parts.length > 1 && ("COUNT".equals(parts[1]) || "ORDER".equals(parts[1]));
             double bq = parts.length > 2 ? num(parts[2]) : 0;
             Map<String, Object> svc = items.get(i);
             bAmount = num(svc.get("amount"));
@@ -300,7 +301,8 @@ public class QuoteExcel {
                     bProposed += num(mr.get("proposed_price") != null ? mr.get("proposed_price") : mr.get("unit_price")) * mq;
                 }
                 bBase = Math.max(bBase, bAmount);
-                bQty = bq > 0 ? QuoteHtml.bandCeiling(masters, str(svc.get("item_code")), count, bq) : QuoteHtml.qtyText(num(svc.get("qty")), str(svc.get("unit")), false);
+                bQty = (bq > 0 ? QuoteHtml.bandCeiling(masters, str(svc.get("item_code")), parts[1], bq) : QuoteHtml.qtyText(num(svc.get("qty")), str(svc.get("unit")), false))
+                        + QuoteHtml.orderText(masters, str(svc.get("item_code")), fullNote); // S2P 발주 건수(2026-12-17)
             } else {
                 Object ub = masters.get("saasUnitBase") instanceof Map<?, ?> m ? m.get(str(svc.get("item_code"))) : null;
                 bBase = ub == null ? 0 : num(ub);

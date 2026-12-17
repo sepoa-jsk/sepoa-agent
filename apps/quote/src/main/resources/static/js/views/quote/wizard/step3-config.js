@@ -83,13 +83,14 @@ export const isMaintOps = (it) => /_ONP_MAINT_OPS$/.test(String(it.item_code || 
 export const MAINT_TITLE = '유지보수(1년 무상하자 이후 진행)';
 // 요율 품목(2026-12-02 경비관리 온프레미스) — 회사추가(동일 25% · 별도 50%) · 이중화·품질서버(25%).
 //   가격정책에는 단위 '%' · 기준단가 = 요율로 등록. 견적에서는 솔루션 블록의 다른 행 합계 × 요율이 단가, 수량 = 회사 수
-//   퍼블릭 클라우드 계열사 추가(…_SAAS_ADD_CO, 2026-12-14 전자인장) — 월 사용료(구간형 서비스 이용료 행) 합계 × 25% × 회사 수(12/14 개정, 처음은 20%)
-//   가격정책 기본정보에서 고른 행(품목코드 없이 이름 '계열사 추가')도 같다. 요율은 품목의 기준단가(%) — 없으면 25
+//   퍼블릭 클라우드 계열사 추가(…_SAAS_ADD_CO, 2026-12-14 전자인장) — 월 사용료(구간형 서비스 이용료 행) 합계 × 요율 × 회사 수
+//   (전자인장 20% → 25% → 50%, 전자구매 50% — 2026-12-17 가격정책)
+//   가격정책 기본정보에서 고른 행(품목코드 없이 이름 '계열사 추가')도 같다. 요율은 품목의 기준단가(%) — 없으면 세부 내용의 'NN%', 그것도 없으면 50
 const isSaasPct = (it) => /_SAAS_ADD_CO$/.test(String(it.item_code || '')) || (!it.item_code && String(it.name || '').trim() === '계열사 추가');
 export const isPctItem = (it) => /_ONP_(ADD_SAME|ADD_SEP|HA)$/.test(String(it.item_code || '')) || isSaasPct(it);
 const isSvcFee = (it) => !!it.band || /_SAAS_S\d+$/.test(String(it.item_code || ''));
 // AI Platform — 기업구분별 고정가(기준단가 적용율 'AI')
-export const isAiItem = (it) => /_ONP_AI$/.test(String(it.item_code || ''));
+export const isAiItem = (it) => /_ONP_AI(_PLATFORM)?$/.test(String(it.item_code || '')); // 전자구매는 PRO_ONP_AI_PLATFORM(2026-12-17)
 function applyPctItems(state) {
   const saasRows = (state.blocks || []).flatMap((b) => b.items || []).filter(isSaasPct);
   if (saasRows.length) {
@@ -99,7 +100,10 @@ function applyPctItems(state) {
       baseSum += num(it.base_price) * num(it.qty); propSum += num(it.proposed_price) * num(it.qty);
     }
     for (const it of saasRows) {
-      if (it.pct_rate == null) it.pct_rate = it.unit === '%' && num(it.base_price) > 0 ? num(it.base_price) : 25;
+      if (it.pct_rate == null) {
+        const m = /(\d+(?:\.\d+)?)\s*%/.exec(String(it.spec || ''));
+        it.pct_rate = it.unit === '%' && num(it.base_price) > 0 ? num(it.base_price) : m ? Number(m[1]) : 50;
+      }
       if (it.unit === '%' || !it.unit) it.unit = '개사';
       it.base_price = Math.round((baseSum * num(it.pct_rate)) / 100);
       it.proposed_price = Math.round((propSum * num(it.pct_rate)) / 100);
@@ -228,7 +232,7 @@ function mapItems(b) {
     spec: [it.spec, bandLine(it)].filter(Boolean).join('\n') || null, qty: num(it.qty), unit: it.unit || null,
     base_price: it.base_price, proposed_price: num(it.proposed_price), amount: it.amount,
     note: it.band && it.band_qty != null && it.band_qty !== ''
-      ? `BAND:${it.band}:${num(it.band_qty)}${it.band_alt && it.band_alt.qty != null ? `|ALT:${it.band_alt.band}:${num(it.band_alt.qty)}` : ''}`
+      ? `BAND:${it.band}:${num(it.band_qty)}${it.band_alt && it.band_alt.qty != null ? `|ALT:${it.band_alt.band}:${num(it.band_alt.qty)}` : ''}${it.band_order != null && it.band_order !== '' ? `|ORD:${num(it.band_order)}` : ''}`
       : isMaintSol(it) && it.maint_rate != null ? `MAINT_RATE:${num(it.maint_rate)}` // 견적에서 고친 유지보수 요율(2026-11-04)
       : isPctItem(it) && it.pct_rate != null ? `PCT_RATE:${num(it.pct_rate)}` : null, // 회사추가 · 이중화 요율(2026-12-02)
   }));
@@ -240,13 +244,29 @@ function mapItems(b) {
 // 인원 · 건수는 수량과 따로 넣는다(2026-10-30 사용자 요청 — '인원·건수' 칸). 금액 = 구간 월 금액 × 수량.
 // 견적서에는 세부기능 아래에 '(건수 40건 기준)' 한 줄로 나온다. 저장할 때 note 에 BAND:키:숫자 로 남기고, 다시 열 때 그 줄을 떼어 낸다.
 // 회사 수(社) — 경비관리 데이터서비스 컴포넌트(2026-11-04 사용자 요청 — Company 수 구간)
-export const BAND_KINDS = { USER: ['인원', '명'], COUNT: ['건수', '건'], COMPANY: ['회사 수', '社'] };
-// 구간의 기준 — key 가 COUNT · COMPANY 면 그대로, 비었거나 그 밖이면 인원(예전 인원 구간은 key 가 비어 있다)
-export const bandKindOf = (v) => (v && (v.key === 'COUNT' || v.key === 'COMPANY') ? v.key : 'USER');
-// 인원 · 건수 숫자를 아직 안 넣었으면(band_qty 비어 있음) 줄도 없다
+// 발주 건수(ORDER, 2026-12-17 전자구매 퍼블릭 클라우드) — P2P 는 발주 월 건수 구간. S2P 는 'S2C 금액 + P2P 금액':
+//   S2P 품목에 S2C 의 인원 · 건수 구간과 P2P 의 발주 건수 구간(ORDER)을 같이 두고, 두 구간 금액을 더한다(bandPrice)
+export const BAND_KINDS = { USER: ['인원', '명'], COUNT: ['건수', '건'], COMPANY: ['회사 수', '社'], ORDER: ['발주 건수', '건'] };
+// 구간의 기준 — key 가 COUNT · COMPANY · ORDER 면 그대로, 비었거나 그 밖이면 인원(예전 인원 구간은 key 가 비어 있다)
+export const bandKindOf = (v) => (v && (v.key === 'COUNT' || v.key === 'COMPANY' || v.key === 'ORDER') ? v.key : 'USER');
+// 발주 건수를 더하는 구간인가 — ORDER 구간과 다른 기준 구간이 같이 있다(S2P)
+export const hasOrderAdd = (variants) => (variants || []).some((v) => bandKindOf(v) === 'ORDER') && (variants || []).some((v) => bandKindOf(v) !== 'ORDER');
+// 인원 · 건수 숫자를 아직 안 넣었으면(band_qty 비어 있음) 줄도 없다. S2P 는 발주 건수도 함께 — '(인원 10명 · 발주 300건 기준)'
 export const bandLine = (it) => (it.band && BAND_KINDS[it.band] && it.band_qty != null && it.band_qty !== ''
-  ? `(${BAND_KINDS[it.band][0]} ${num(it.band_qty)}${BAND_KINDS[it.band][1]} 기준)` : null);
-export const BAND_LINE_RE = /\n?\((인원|건수|회사 수) [\d.]+(명|건|社) 기준\)$/;
+  ? `(${BAND_KINDS[it.band][0]} ${num(it.band_qty)}${BAND_KINDS[it.band][1]}${it.band !== 'ORDER' && it.band_order != null && it.band_order !== '' ? ` · 발주 ${num(it.band_order)}건` : ''} 기준)` : null);
+export const BAND_LINE_RE = /\n?\((인원|건수|회사 수|발주 건수) [\d.]+(명|건|社)( · 발주 [\d.]+건)? 기준\)$/;
+// 구간 금액 — 고른 기준(인원 · 건수 · 발주 건수)의 구간 금액. S2P(발주 건수 구간이 함께 있는 품목)는 발주 건수 구간 금액을 더한다.
+//   발주 건수를 아직 안 넣었으면 null(금액 없음 → 필수 칸이 빨갛게). 돌려주는 값은 { price, label }
+export function bandPrice(variants, it) {
+  if (!it || !it.band || it.band_qty == null || it.band_qty === '') return null;
+  const v = bandOf(variants, it.band, num(it.band_qty));
+  if (!v) return null;
+  if (it.band === 'ORDER' || !hasOrderAdd(variants)) return v;
+  if (it.band_order == null || it.band_order === '') return null;
+  const o = bandOf(variants, 'ORDER', num(it.band_order));
+  if (!o) return null;
+  return { ...v, price: num(v.price) + num(o.price), label: `${v.label || ''} + 발주 ${o.label || ''}` };
+}
 // 서비스 이용료 행의 단위 — 인원이면 '명', 건수면 '건'(2026-10-30 사용자 요청 — 예전 가격정책 단위 'User/월'). 구간이 없으면 null
 export const bandUnitOf = (band) => (band && BAND_KINDS[band] ? BAND_KINDS[band][1] : null);
 // SaaS 품목 목록 — 솔루션마다 한 번 받는다. 서비스(S2C · S2P …) = 구간형(BAND) 품목
@@ -380,18 +400,31 @@ function syncService(state, code, catalog) {
       if (others.some((x) => x.code === it.item_code)) to = svc.item;
       else {
         const o = others.find((x) => String(it.name || '').endsWith(`(${x.label})`));
-        if (o) {
-          const want = String(it.name).slice(0, -(o.label.length + 2)) + `(${svc.label})`;
-          to = catalog.items.find((x) => x.name === want) || null;
-        }
+        const bare = o ? String(it.name).slice(0, -(o.label.length + 2)) : String(it.name || '');
+        // '기본 셋업비' → '기본 셋업비(S2P)'(2026-12-17 S2P 셋업비 500만), 맞는 것이 없으면 접미사 없는 품목으로 되돌린다
+        to = catalog.items.find((x) => x.name === `${bare}(${svc.label})`)
+          || (o ? catalog.items.find((x) => x.name === bare) || null : null);
+        if (to && to.code === it.item_code) to = null;
       }
       if (!to) continue;
       it.item_code = to.code; it.name = to.name; it.spec = to.spec || it.spec; it.unit = to.unit || it.unit;
       let price = to.base_price != null ? Number(to.base_price) : null;
       if (to.pricing_type === 'BAND') {
-        it.band = it.band || 'USER';
+        // 새 서비스에 없는 기준이면 그 서비스의 첫 기준으로(S2C 인원 → P2P 발주 건수, 2026-12-17)
+        const kindsTo = (to.variants || []).map(bandKindOf).filter((k) => !(k === 'ORDER' && hasOrderAdd(to.variants)));
+        const keep = it.band_keep; // P2P 로 갔다 돌아올 때 되살릴 인원 · 건수 기준(화면 안에서만)
+        const nextBand = it.band && kindsTo.includes(it.band) ? it.band : keep && kindsTo.includes(keep.band) ? keep.band : kindsTo[0] || 'USER';
+        // S2P → P2P: 발주 건수가 기준이 되면 넣어 둔 발주 건수를 숫자로. P2P → S2P/S2C: 숫자는 발주 건수(band_order)로, 인원 · 건수는 되살린다
+        if (nextBand === 'ORDER' && it.band !== 'ORDER') {
+          it.band_keep = { band: it.band, qty: it.band_qty };
+          if (it.band_order != null && it.band_order !== '') it.band_qty = it.band_order;
+        } else if (it.band === 'ORDER' && nextBand !== 'ORDER') {
+          it.band_order = it.band_qty;
+          it.band_qty = keep && keep.band === nextBand ? keep.qty : null;
+        }
+        it.band = nextBand;
         it.unit = bandUnitOf(it.band);
-        const v = it.band_qty == null || it.band_qty === '' ? null : bandOf(to.variants, it.band, num(it.band_qty)); // 숫자를 넣기 전이면 금액 없음
+        const v = bandPrice(to.variants, it); // 숫자를 넣기 전이면 금액 없음(S2P 는 발주 건수까지)
         price = v ? num(v.price) : null;
       }
       // 셋업비용 블록 밖은 금액 없이 둔다(템플릿으로 시작할 때와 같은 규칙) — 인원 · 건수를 고치면 그때 구간 금액이 들어간다
@@ -1176,8 +1209,9 @@ export async function renderStep3(root, state, wiz) {
     function applyBand(fill = true) {
       bandIn.disabled = !r.band;
       if (!r.band) { bandIn.title = ''; bandIn.style.color = ''; return; }
-      const v = bandOf(variants, r.band, num(r.band_qty));
-      bandIn.title = v ? `${v.label} 구간 — 월 ${won(v.price)}원` : '가격정책에 맞는 구간이 없습니다';
+      const v = bandPrice(variants, r);
+      bandIn.title = v ? `${v.label} 구간 — 월 ${won(v.price)}원`
+        : r.band !== 'ORDER' && hasOrderAdd(variants) && (r.band_order == null || r.band_order === '') ? '구성 질문에서 발주 건수를 넣으세요' : '가격정책에 맞는 구간이 없습니다';
       bandIn.style.color = v ? '' : 'var(--ss-red, #FF5252)';
       if (!fill) return;
       r.base_price = v ? num(v.price) : null;
@@ -1187,7 +1221,8 @@ export async function renderStep3(root, state, wiz) {
       proposed.replaceChildren(money('proposed_price', PSTYLE).firstChild);
       markReq();
     }
-    const kinds = Object.keys(BAND_KINDS).filter((k) => variants.some((v) => bandKindOf(v) === k));
+    // S2P 의 발주 건수는 더하는 값이라 기준으로 고르지 않는다(구성 질문에서 넣는다)
+    const kinds = Object.keys(BAND_KINDS).filter((k) => variants.some((v) => bandKindOf(v) === k) && !(k === 'ORDER' && hasOrderAdd(variants)));
     // 직접 입력은 없다 — 인원 / 건수만(2026-10-30 사용자 요청). 예전에 저장한 견적(구간 없음)은 '선택' 으로 보이고, 고르면 구간 금액이 들어간다
     const bandSel = h('select', { class: 'ss-cellinput', style: 'text-align:center;width:72px;flex:none', title: '가격정책 구간으로 금액 채우기' },
       ...(r.band ? [] : [h('option', { value: '', selected: true, disabled: true }, '선택')]),
@@ -1590,7 +1625,7 @@ export async function renderStep3(root, state, wiz) {
       for (const b of wiz.get().blocks || []) for (const it of b.items || []) {
         if (!bands[it.item_code]) continue;
         if (svcTerm) it.name = svcTerm;
-        const v = it.band && it.band_qty != null && it.band_qty !== '' ? bandOf(bands[it.item_code], it.band, num(it.band_qty)) : null;
+        const v = bandPrice(bands[it.item_code], it);
         if (v) { it.base_price = num(v.price); it.proposed_price = num(v.price); }
       }
       if (n && modules.length) syncModules(wiz.get(), true); // 모듈도 새 서비스의 기본 포함으로(SEAL → SEAL2CONTRACT 면 Contract 추가)
@@ -1603,13 +1638,15 @@ export async function renderStep3(root, state, wiz) {
     const bandHit = allRows().find(({ r }) => bands[r.item_code]);
     const bandRow = bandHit && bandHit.r;
     const variants = bandRow ? bands[bandRow.item_code] : [];
-    const kinds = Object.keys(BAND_KINDS).filter((k) => variants.some((v) => bandKindOf(v) === k));
+    // S2P — 발주 건수(ORDER)는 기준으로 고르지 않고 따로 넣어 더한다(2026-12-17)
+    const orderAdd = hasOrderAdd(variants);
+    const kinds = Object.keys(BAND_KINDS).filter((k) => variants.some((v) => bandKindOf(v) === k) && !(k === 'ORDER' && orderAdd));
     const applyBandQ = (band, qty) => {
       if (!bandRow) return;
       bandRow.band = band || null;
       bandRow.band_qty = qty === '' || qty == null ? null : num(qty);
       if (bandRow.band) bandRow.unit = bandUnitOf(bandRow.band);
-      const v = bandRow.band && bandRow.band_qty != null ? bandOf(variants, bandRow.band, bandRow.band_qty) : null;
+      const v = bandPrice(variants, bandRow);
       bandRow.base_price = v ? num(v.price) : null;
       bandRow.proposed_price = v ? num(v.price) : null;
       applyTier(v);
@@ -1659,6 +1696,13 @@ export async function renderStep3(root, state, wiz) {
       onchange: () => applyLower(userIn.value, cardIn.value) }), !bandRow);
     const userIn = dual ? dualIn('USER') : null;
     const cardIn = dual ? dualIn('COUNT') : null;
+    // 발주 건수(S2P) — 넣으면 기준 구간 금액에 P2P 발주 건수 구간 금액을 더한다
+    const orderIn = orderAdd ? dis(numInput(bandRow ? bandRow.band_order ?? '' : '', () => {}, { class: 'ss-input', style: 'text-align:right;width:90px;flex:none', 'aria-label': '발주 건수',
+      onchange: (e) => {
+        const t = String(e.target.value).replace(/,/g, '');
+        bandRow.band_order = t === '' ? null : num(t);
+        applyBandQ(bandRow.band || kinds[0], bandRow.band_qty);
+      } }), !bandRow) : null;
     const appliedTag = (k) => h('span', { style: 'align-self:center;font-size:12px;color:var(--ss-primary);font-weight:600;width:28px' },
       bandRow && bandRow.band === k && bandRow.band_qty != null ? '적용' : '');
     const unitTag = (k) => h('span', { style: 'align-self:center;font-size:13px;width:14px' }, BAND_KINDS[k][1]);
@@ -1772,6 +1816,9 @@ export async function renderStep3(root, state, wiz) {
             h('span', { style: 'align-self:center;font-size:13px;margin-left:8px' }, '카드'), need(cardIn, !bandRow || bandRow.band_qty == null), unitTag('COUNT'), appliedTag('COUNT')))
           : field('요금 기준', true, h('div', { class: 'qz-q__row' }, need(kindSel, !bandRow || !bandRow.band),
             need(qtyIn, bandRow && bandRow.band && (bandRow.band_qty == null || bandRow.band_qty === '')), qtyUnit)),
+        orderAdd ? field('발주 건수', true, h('div', { class: 'qz-q__row' },
+          need(orderIn, !bandRow || bandRow.band_order == null || bandRow.band_order === ''), unitTag('ORDER'),
+          h('span', { class: 'ss-detailbar__note', style: 'align-self:center;margin-left:8px' }, 'S2P = S2C 금액 + P2P(발주 월 건수) 금액'))) : null,
         // 부가 항목 — 체크하면 행을 넣고, 풀면 뺀다(2026-11-02 사용자 요청: 드롭다운보다 체크박스가 편하다)
         field('부가 항목', false, h('div', { class: 'qz-checks' },
           h('label', {}, infraSel, infraLabel), h('label', {}, biaSel, 'Poa-BiA'), h('label', {}, custSel, '커스터마이징'))),

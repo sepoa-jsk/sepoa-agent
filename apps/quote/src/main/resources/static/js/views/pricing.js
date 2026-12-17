@@ -619,7 +619,8 @@ export async function renderPricing(root) {
   // 정책 기본정보(서비스구분 · 기본 제공 기능 · 사용자당 가격 · 셋업비용 · 옵션 기능 …)는 버전 이력(V7 sq_price_policy_versions)에만 있다.
   // [저장] 할 때마다 버전 번호 · 변경 내용을 받아 정책 전체(기본정보 · 서비스 · 구간)를 새 버전으로 남긴다 — 이력에서 지난 버전을 본다.
   // 셋업비 · 옵션 같은 고정 금액 SaaS 품목은 '전체 품목' 탭에서 고친다.
-  const RANGE_KINDS = [['USER', '인원 구간', '인'], ['COUNT', '건수 구간', '건']];
+  // 발주 건수 구간(ORDER, 2026-12-17 전자구매 P2P · S2P) — S2P 는 S2C 구간 금액 + 발주 건수 구간 금액(견적 화면이 더한다)
+  const RANGE_KINDS = [['USER', '인원 구간', '인'], ['COUNT', '건수 구간', '건'], ['ORDER', '발주 건수 구간', '건']];
   // 처음 만드는 정책의 기본정보 항목(실측: 전자구매 SaaS 가격정책_202603) — 값은 비어 있다
   const INFO_ROWS = [['서비스구분'], ['기본 제공 기능'], ['특별 제공 기능'], ['가격정책'], ['사용자당 가격', '', 'money'], ['최소가격', '', 'money'],
     ['셋업비용', '', 'money'], ['Poa-BiA 비용(인터페이스 모듈)', '', 'money'], ['독립인프라 비용(서버 or DBMS)', '', 'money'], ['유지보수비용'], ['약정기간'],
@@ -717,9 +718,9 @@ export async function renderPricing(root) {
       const [r, p] = await Promise.all([api.pricing(state.solution, 'SAAS'), api.pricePolicy(state.solution, 'SAAS')]);
       policy = p;
       const services = (r.items || []).filter((x) => x.pricing_type === 'BAND').map((it) => {
-        const lists = { USER: [], COUNT: [] };
+        const lists = { USER: [], COUNT: [], ORDER: [] };
         for (const v of it.variants || []) {
-          (v.key === 'COUNT' ? lists.COUNT : lists.USER).push({ min: toNum(v.min_qty), max: toNum(v.max_qty), price: toNum(v.price),
+          (v.key === 'COUNT' ? lists.COUNT : v.key === 'ORDER' ? lists.ORDER : lists.USER).push({ min: toNum(v.min_qty), max: toNum(v.max_qty), price: toNum(v.price),
             step: toNum(v.step_price), stepUnit: toNum(v.step_unit), checked: false });
         }
         const svc = { orig: it, form: svcForm(it), isNew: false, checked: false, lists };
@@ -768,7 +769,11 @@ export async function renderPricing(root) {
     body.appendChild(serviceCard());
     if (!saas.pick) return;
     const box = h('div', { style: 'display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;margin-top:16px;align-items:start' }); // 인원 · 건수 50%씩
-    for (const [k, label, unit] of RANGE_KINDS) box.appendChild(rangeCard(saas.pick, k, label, unit));
+    // 발주 건수 구간은 전자구매이거나 이미 구간이 있을 때만 보인다
+    for (const [k, label, unit] of RANGE_KINDS) {
+      if (k === 'ORDER' && state.solution !== 'PROCURE' && !saas.pick.lists.ORDER.length) continue;
+      box.appendChild(rangeCard(saas.pick, k, label, unit));
+    }
     body.appendChild(box);
   }
 
@@ -888,7 +893,7 @@ export async function renderPricing(root) {
         h('div', { class: 'ss-detailbar__spacer' }),
         h('button', { class: 'ss-btn ss-btn--gridrow', onclick: () => {
           const svc = { orig: null, form: { code: nextSvcCode(), name: '', unit: 'User/월', base_price: null, sort: saas.services.length + 1 },
-            isNew: true, checked: false, lists: { USER: [], COUNT: [] } };
+            isNew: true, checked: false, lists: { USER: [], COUNT: [], ORDER: [] } };
           svc.base = rangeOf(svc);
           saas.services.push(svc);
           saas.pick = svc;
@@ -1419,6 +1424,7 @@ export async function renderPricing(root) {
         const box = h('div', { style: 'display:flex;gap:16px;flex-wrap:wrap;margin-top:12px' });
         for (const [k, label, unit] of RANGE_KINDS) {
           const rs = (svc.ranges && svc.ranges[k]) || [];
+          if (k === 'ORDER' && !rs.length) continue;
           box.appendChild(h('div', {},
             h('div', { style: 'font-size:12px;font-weight:600;margin-bottom:4px' }, `${String(svc.name || svc.code).replace(/\s*서비스\s*이용료$/, '')} — ${label}`),
             rs.length ? h('table', { class: 'ss-grid', style: 'width:auto' },

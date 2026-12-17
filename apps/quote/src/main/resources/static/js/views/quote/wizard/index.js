@@ -100,10 +100,11 @@ function dcOf(type, value) {
 // SaaS 구간 행(step3-config.js) — note 'BAND:키:숫자' 를 읽고, 저장할 때 붙인 세부기능 끝 '(건수 40건 기준)' 줄을 떼어 낸다
 function bandOfNote(it) {
   // '|ALT:COUNT:1500' — 사용자 수 · 카드 건수를 둘 다 넣은 견적의 안 쓴 쪽(2026-11-20)
-  const m = /^BAND:(USER|COUNT|COMPANY)(?::([\d.]+))?(?:\|ALT:(USER|COUNT|COMPANY):([\d.]+))?$/.exec(it.note || '');
+  // '|ORD:300' — S2P 의 발주 건수(2026-12-17, S2C 금액 + P2P 발주 건수 금액)
+  const m = /^BAND:(USER|COUNT|COMPANY|ORDER)(?::([\d.]+))?(?:\|ALT:(USER|COUNT|COMPANY):([\d.]+))?(?:\|ORD:([\d.]+))?$/.exec(it.note || '');
   if (!m) return { spec: it.spec };
   return { spec: String(it.spec || '').replace(BAND_LINE_RE, ''), band: m[1], band_qty: m[2] != null ? Number(m[2]) : Number(it.qty) || 1,
-    ...(m[3] ? { band_alt: { band: m[3], qty: Number(m[4]) } } : {}) };
+    ...(m[3] ? { band_alt: { band: m[3], qty: Number(m[4]) } } : {}), ...(m[5] ? { band_order: Number(m[5]) } : {}) };
 }
 
 function fromQuote(q, tpl, tplConds) {

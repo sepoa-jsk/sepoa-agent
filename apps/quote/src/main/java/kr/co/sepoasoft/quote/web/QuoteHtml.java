@@ -115,7 +115,8 @@ public class QuoteHtml {
                     + " WHERE i.solution = ? AND i.deployment = 'SAAS' AND i.pricing_type = 'BAND'", quote.get("solution"))) {
                 @SuppressWarnings("unchecked")
                 List<Object[]> l = (List<Object[]>) bandEnds.computeIfAbsent(str(v.get("code")), k -> new ArrayList<Object[]>());
-                l.add(new Object[] { "COUNT".equals(v.get("key")) ? "COUNT" : "USER", num(v.get("min_qty")), v.get("max_qty") == null ? null : num(v.get("max_qty")) });
+                // ORDER — 발주 건수(2026-12-17)
+                l.add(new Object[] { "COUNT".equals(v.get("key")) || "ORDER".equals(v.get("key")) ? v.get("key") : "USER", num(v.get("min_qty")), v.get("max_qty") == null ? null : num(v.get("max_qty")) });
             }
             m.put("saasBandEnds", bandEnds);
         }
@@ -386,7 +387,8 @@ public class QuoteHtml {
         String bundleTitle = null;
         boolean bundleCount = false;
         for (int i = 0; !isLabor && i < src.size() && i < rows.size(); i++) {
-            String note = str(src.get(i).get("note")).split("\\|")[0]; // '|ALT:…' — 안 쓴 요금 기준(사용자 · 카드)은 견적서에 싣지 않는다
+            String fullNote = str(src.get(i).get("note"));
+            String note = fullNote.split("\\|")[0]; // '|ALT:…' — 안 쓴 요금 기준(사용자 · 카드)은 견적서에 싣지 않는다
             if (!note.startsWith("BAND:")) continue;
             int n = 0;
             // 퍼블릭 클라우드는 옵션 모듈(Poa Budget · AI Platform · BIA 등, 금액 있는 모듈)까지 한 금액으로 묶는다(2026-11-20 사용자 양식)
@@ -394,7 +396,7 @@ public class QuoteHtml {
                     : str(src.get(i + 1 + n).get("item_code")).matches(".*_SAAS_M\\d+$") && num(src.get(i + 1 + n).get("qty")) == 0)) n++;
             if (n == 0) continue;
             String[] parts = note.split(":");
-            boolean count = parts.length > 1 && "COUNT".equals(parts[1]);
+            boolean count = parts.length > 1 && ("COUNT".equals(parts[1]) || "ORDER".equals(parts[1]));
             double bq = parts.length > 2 ? num(parts[2]) : 0;
             Map<String, Object> svc = rows.get(i);
             double amount = (double) svc.get("amount");
@@ -412,7 +414,8 @@ public class QuoteHtml {
             if (pub) {
                 // 퍼블릭 클라우드 — 수량 '~200명'(건수면 '~2,000건'), 기준단가 · 제안단가 · 제안금액은 구간 월 금액 그대로
                 bundleCount = count;
-                first.put("bundleQty", bq > 0 ? bandCeiling(masters, str(src.get(i).get("item_code")), count, bq) : qtyText((double) svc.get("qty"), (String) svc.get("unit"), false));
+                first.put("bundleQty", (bq > 0 ? bandCeiling(masters, str(src.get(i).get("item_code")), parts[1], bq) : qtyText((double) svc.get("qty"), (String) svc.get("unit"), false))
+                        + orderText(masters, str(src.get(i).get("item_code")), fullNote));
                 double svcAmt = (double) svc.get("amount");
                 double sb = (num(svc.get("base")) > 0 ? num(svc.get("base")) : svcAmt) + modBase;
                 double sp = (num(svc.get("proposed")) > 0 ? num(svc.get("proposed")) : svcAmt) + modProposed;
@@ -788,18 +791,29 @@ public class QuoteHtml {
      * 퍼블릭 클라우드 수량 칸 — 인원 · 건수가 들어간 구간의 끝을 '~200명'(건수 '~2,000건')으로. 끝이 없는 구간이면 넣은 수 그대로('320명')
      */
     @SuppressWarnings("unchecked")
-    static String bandCeiling(Map<String, Object> masters, String code, boolean count, double n) {
-        String u = count ? "건" : "명";
+    static String bandCeiling(Map<String, Object> masters, String code, String key, double n) {
+        String k = "COUNT".equals(key) || "ORDER".equals(key) ? key : "USER"; // 발주 건수(ORDER)는 P2P · S2P 의 발주 구간(2026-12-17)
+        String u = "USER".equals(k) ? "명" : "건";
         Object ends = masters.get("saasBandEnds") instanceof Map<?, ?> be ? be.get(code) : null;
         if (ends instanceof List<?> l) {
             for (Object o : l) {
                 Object[] v = (Object[]) o;
-                if (!(count ? "COUNT" : "USER").equals(v[0]) || n < (double) v[1]) continue;
+                if (!k.equals(v[0]) || n < (double) v[1]) continue;
                 if (v[2] == null) return won(n) + u;
                 if (n <= (double) v[2]) return "~" + won((double) v[2]) + u;
             }
         }
         return "~" + won(n) + u;
+    }
+
+    /**
+     * S2P 의 발주 건수(note '|ORD:400', 2026-12-17) — 수량 칸 뒤에 ' · 발주 ~500건'. 없으면 빈 문자열
+     */
+    static String orderText(Map<String, Object> masters, String code, String note) {
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("\\|ORD:([\\d.]+)").matcher(note == null ? "" : note);
+        if (!m.find() || note.startsWith("BAND:ORDER")) return "";
+        double n = Double.parseDouble(m.group(1));
+        return n > 0 ? " · 발주 " + bandCeiling(masters, code, "ORDER", n) : "";
     }
 
     /** 끝전 버리기 — unit 이 0 이하면 그대로 */

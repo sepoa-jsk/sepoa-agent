@@ -107,8 +107,14 @@ test('SaaS 계열사 추가: 품목에서 고르면 서비스 이용료 × 25% �
   assert.equal(r.amount, 250000);
 });
 
-test('SaaS 계열사 추가: 가격정책 기본정보에서 고른 행(코드 없이 이름만)도 25% 로', () => {
+test('SaaS 계열사 추가: 가격정책 기본정보에서 고른 행(코드 없이 이름만)은 기본 50%(2026-12-17 가격정책)', () => {
   const s = saas({ name: '계열사 추가', qty: 1, base_price: null, proposed_price: 0 });
+  recalcBlocks(s);
+  assert.equal(s.blocks[1].items[2].proposed_price, 250000);
+});
+
+test('SaaS 계열사 추가: 세부 내용에 요율이 있으면 그 요율', () => {
+  const s = saas({ name: '계열사 추가', spec: '월 사용료의 25%', qty: 1, base_price: null, proposed_price: 0 });
   recalcBlocks(s);
   assert.equal(s.blocks[1].items[2].proposed_price, 125000);
 });
