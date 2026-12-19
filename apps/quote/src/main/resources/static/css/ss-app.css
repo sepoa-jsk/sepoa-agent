@@ -315,7 +315,7 @@ tr.qz-zero td:first-child { opacity: 1; }
 .qz-wiz .qz-group__no { min-width: 24px; height: 24px; font-size: 12.5px; }
 .qz-wiz .qz-group__sum { font-size: 12.5px; color: #667085; margin-right: 14px; }
 .qz-wiz .qz-group__sum b { font-size: 15px; font-weight: 700; }
-.qz-wiz .qz-group input[aria-label="할인율"] { height: 30px !important; width: 60px !important; border: 1px solid #D0D5DD; border-radius: 6px; font-size: 13px; font-weight: 600; }
+.qz-wiz .qz-group input[aria-label="적용율"] { height: 30px !important; width: 60px !important; border: 1px solid #D0D5DD; border-radius: 6px; font-size: 13px; font-weight: 600; }
 .qz-wiz .qz-group__tools { display: inline-flex; align-items: stretch; gap: 0; border: 1px solid #D0D5DD; border-radius: 6px; overflow: hidden; background: #FFFFFF;
   box-shadow: 0 1px 2px rgba(16, 24, 40, .05); }
 .qz-wiz .qz-group__tools .ss-btn { height: 32px; padding: 0 12px; margin: 0; border: none; border-left: 1px solid #EAECF0; border-radius: 0;
@@ -324,7 +324,7 @@ tr.qz-zero td:first-child { opacity: 1; }
 .qz-wiz .qz-group__tools .ss-btn:hover:not(:disabled) { background: #F9FAFB; color: #101828; filter: none; }
 .qz-wiz .qz-group__tools .ss-btn--delete { color: #D92D20; }
 .qz-wiz .qz-group__tools .ss-btn--delete:hover:not(:disabled) { background: #FEF3F2; color: #B42318; }
-.qz-wiz .qz-group > span { white-space: nowrap; flex-shrink: 0; } /* 좁은 화면에서 '할인율' 글자가 세로로 쪼개지지 않게 */
+.qz-wiz .qz-group > span { white-space: nowrap; flex-shrink: 0; } /* 좁은 화면에서 '적용율' 글자가 세로로 쪼개지지 않게 */
 
 
 /* AI 도우미(2026-11-04) — 오른쪽 아래 떠 있는 아이콘 + 대화창. 아래 화면 탭줄(34px) 위에 둔다 */

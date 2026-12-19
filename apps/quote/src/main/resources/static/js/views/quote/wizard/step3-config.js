@@ -987,7 +987,7 @@ export async function renderStep3(root, state, wiz) {
     checkBox.replaceChildren(
       h('div', { class: 'qz-check__head' + (items.length ? '' : ' is-ok') }, items.length ? `발행 전 확인 ${items.length}건` : '발행 전 확인 — 이상 없음'),
       ...(items.length || top ? [h('ul', {}, ...items.map((t) => h('li', {}, t)),
-        ...(top ? [h('li', { class: 'is-info' }, `가장 큰 할인율 ${top.pct}% — ${top.name}`)] : []))] : [])); // null 을 넘기면 'null' 글자가 찍힌다
+        ...(top ? [h('li', { class: 'is-info' }, `가장 낮은 적용율 ${Math.round((100 - top.pct) * 10) / 10}% — ${top.name}`)] : []))] : [])); // null 을 넘기면 'null' 글자가 찍힌다
   }
 
   // ── 블록 그리드 ─────────────────────────────────────────────
@@ -1427,8 +1427,10 @@ export async function renderStep3(root, state, wiz) {
       const rs = rows.filter((r) => num(r.base_price) > 0 && !fixedOf(r) && !isAiItem(r) && !isPctItem(r)).map((r) => Math.round((1 - num(r.proposed_price) / num(r.base_price)) * 1000) / 10);
       return rs.length && rs.every((x) => x === rs[0]) ? rs[0] : null;
     };
-    const dcInput = dcBlock ? numInput(b.dc_rate ?? commonRate() ?? '', (v) => { b.dc_rate = v === '' ? null : Number(v); },
-      { class: 'ss-input', style: 'width:56px;height:26px;text-align:right', 'aria-label': '할인율', disabled: !!wiz.readOnly }) : null;
+    // 화면에는 적용율(기준단가의 NN%)로 보이고 받는다(2026-12-19 사용자 요청). 안에서는 예전처럼 할인율(b.dc_rate = 100 - 적용율)로 둔다
+    const applyPct = (dc) => (dc == null || dc === '' ? '' : Math.round((100 - Number(dc)) * 10) / 10);
+    const dcInput = dcBlock ? numInput(applyPct(b.dc_rate ?? commonRate()), (v) => { b.dc_rate = v === '' ? null : Math.round((100 - Number(v)) * 10) / 10; },
+      { class: 'ss-input', style: 'width:56px;height:26px;text-align:right', 'aria-label': '적용율', disabled: !!wiz.readOnly }) : null;
     // 유지보수 블록 — 할인율과 같은 자리에 솔루션유지보수 요율(%/년). 바꾸면 이 견적의 솔루션유지보수 월 금액만 다시 계산(2026-11-04 사용자 요청)
     const solRow = b.block_code === 'MAINT' ? (b.items || []).find(isMaintSol) : null;
     const rateInput = solRow ? numInput(solRow.maint_rate ?? '', (v) => { solRow.maint_rate = v === '' ? null : num(v); },
@@ -1459,7 +1461,7 @@ export async function renderStep3(root, state, wiz) {
         h('button', { disabled: at >= all.length - 1, title: '아래로', html: arrow('m6 9 6 6 6-6'), onclick: () => move(1) })),
       b.block_code === 'MAINT' ? maintCard() : null,
       dcInput ? h('span', { style: 'margin-left:auto;display:inline-flex;align-items:center;gap:4px;font-size:12px;color:var(--ss-ink-2, #475569)' },
-        '할인율', dcInput, '%') : null,
+        '적용율', dcInput, '%') : null,
       rateInput ? h('span', { style: 'margin-left:auto;display:inline-flex;align-items:center;gap:4px;font-size:12px;color:var(--ss-ink-2, #475569)' },
         '요율', rateInput, '%/년') : null,
       h('span', { class: 'qz-group__sum', style: dcInput || rateInput ? 'margin-left:24px' : null }, '소계', h('b', { id: 'sub-' + b.block_code }, won(b._sub || 0))),
@@ -1582,7 +1584,7 @@ export async function renderStep3(root, state, wiz) {
         if (!r) { miss.push(b.name); continue; }
         const rate = Math.round((1 - Number(r.rate)) * 1000) / 10;
         applyBlockDc(b, rate);
-        done.push(`${b.name} ${rate}%`);
+        done.push(`${b.name} ${Math.round(Number(r.rate) * 1000) / 10}%`);
         // AI Platform — 일반 할인율 대신 AI 적용율(기업구분별 고정가)
         const ai = b.block_code === 'SOLUTION' ? pick('AI') : null;
         if (ai) for (const it of b.items || []) {
@@ -1595,8 +1597,8 @@ export async function renderStep3(root, state, wiz) {
         const pct = Math.round(Number(lr.rate) * 1000) / 10;
         for (const c of wiz.get().conds || []) c.text = String(c.text || '').replace(/(노임\s?단가\s?기준(?:의)?\s?)\d+(?:\.\d+)?%/, `$1${pct}%`);
       }
-      if (done.length) { repaintLeft(); toast('기준단가 적용율로 할인율을 넣었습니다 — ' + done.join(', '), 'ok'); }
-      if (miss.length) toast(`마스터 > 기준단가 적용율에 ${(ONSITES.find(([k]) => k === onsite) || [, onsite])[1]} 값이 없어 할인율을 그대로 두었습니다 (${miss.join(', ')})`, 'err');
+      if (done.length) { repaintLeft(); toast('기준단가 적용율을 넣었습니다 — ' + done.join(', '), 'ok'); }
+      if (miss.length) toast(`마스터 > 기준단가 적용율에 ${(ONSITES.find(([k]) => k === onsite) || [, onsite])[1]} 값이 없어 적용율을 그대로 두었습니다 (${miss.join(', ')})`, 'err');
     });
   }
 

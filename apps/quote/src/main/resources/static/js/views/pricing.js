@@ -13,7 +13,7 @@ import { h, toast, clear, confirmModal, resizableColumns, numInput, openModal, w
 // 견적 품목 탭은 견적 템플릿 · 견적 작성이 단가를 찾는 표다(템플릿 품목코드 → 이 표의 코드). /api/pricing 창구를 쓴다.
 //   이미 있는 품목의 코드는 고칠 수 없다 — 템플릿과 저장된 견적이 코드로 참조한다. 바꾸려면 새 품목을 만들고 템플릿에서 다시 고른다.
 const DEPLOYMENTS = [['ONPREM', '온프레미스(공통)'], ['ONPREM_LUMP', '온프레미스 일시불'], ['ONPREM_INSTALL', '온프레미스 분납'], ['SAAS', '퍼블릭 클라우드'], ['PCLOUD', '프라이빗 클라우드']];
-const PRICING_TYPES = [['FIXED', '고정'], ['DISCOUNT', '할인율'], ['BAND', '건수 밴드'], ['MM', '공수(M/M)']];
+const PRICING_TYPES = [['FIXED', '고정'], ['DISCOUNT', '적용율'], ['BAND', '건수 밴드'], ['MM', '공수(M/M)']];
 
 // 탭마다 읽기·쓰기 창구. 기본은 마스터 관리 창구(/api/master/{type})
 const masterApi = (type) => ({
@@ -353,8 +353,8 @@ export async function renderPricing(root) {
       box.appendChild(h('div', { class: 'ss-detailbar', style: 'margin-top:0' },
         h('span', { style: 'font-size:14px;font-weight:600;color:var(--ss-ink-1);white-space:nowrap' }, `▣ ${r.orig.name} — 기업구분별 금액`),
         h('span', { class: 'ss-detailbar__note' }, editable
-          ? '견적에 들어가는 금액입니다(일반 할인율은 더하지 않습니다). 금액을 고치고 [저장]하면 기준단가 적용율(AI Platform)이 함께 바뀝니다.'
-          : '견적에 들어가는 금액입니다(기준단가 × 적용율, 일반 할인율은 더하지 않습니다). 비율은 기준정보 > 기준단가 적용율의 AI Platform 줄에서 고칩니다.')));
+          ? '견적에 들어가는 금액입니다(일반 적용율은 따로 곱하지 않습니다). 금액을 고치고 [저장]하면 기준단가 적용율(AI Platform)이 함께 바뀝니다.'
+          : '견적에 들어가는 금액입니다(기준단가 × AI 적용율, 일반 적용율은 따로 곱하지 않습니다). 비율은 기준정보 > 기준단가 적용율의 AI Platform 줄에서 고칩니다.')));
       box.appendChild(h('div', { class: 'ss-gridwrap', style: 'margin-top:8px;width:fit-content;max-width:100%;overflow:auto' },
         h('table', { class: 'ss-grid ss-grid--sized', style: `width:${widths.reduce((s, w) => s + w, 0)}px` },
           h('colgroup', {}, ...widths.map((w) => h('col', { style: `width:${w}px` }))),
