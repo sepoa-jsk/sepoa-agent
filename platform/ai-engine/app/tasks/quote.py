@@ -221,11 +221,20 @@ class ExtractItemsInput(BaseModel):
 EXTRACT_ITEMS_SYSTEM = (
     "너는 세포아소프트 견적서를 읽어 견적 구성을 뽑는 도구다. 견적서 글자(PDF 에서 뽑아 줄 순서가 흐트러져 있다)를 읽고 JSON 하나만 출력한다"
     "(설명 · 코드블록 없이): "
-    '{"customer":"고객사명","solution":"코드","deployment":"코드","onetime_amount":0,"monthly_amount":0,'
+    '{"customer":"고객사명","quote_no":"견적번호","quote_date":"YYYY-MM-DD","purpose":"견적용도","quote_kind":"코드",'
+    '"solution":"코드","deployment":"코드","onetime_amount":0,"monthly_amount":0,'
+    '"maint_annual_amount":0,"maint_from":"","maint_to":"",'
     '"blocks":[{"block_code":"코드","title":"표 제목","subtotal":0,'
     '"items":[{"category":"구분","name":"품목","spec":"세부내역","qty":1,"unit":"단위","base_price":0,"proposed_price":0,"amount":0}]}]}. '
     "solution 코드는 EXPENSE, PROCURE, SEAL 중 하나이고 deployment 코드는 ONPREM, SAAS, PCLOUD 중 하나다(모르면 빈 문자열). "
+    # 견적 종류 · 머리 항목(2026-12-21) — 시스템에 없는 견적서 파일을 유지보수 견적의 기준으로 쓸 때 본다
+    "quote_kind 코드는 BUILD(구축 · 도입 · 서비스 견적) 또는 MAINT(유지보수 견적)다. 견적용도 · 표 제목이 유지보수 · 유지관리 · "
+    "Maintenance 이고 솔루션 · 개발인건비 표 없이 유지보수 금액만 있으면 MAINT, 그 밖은 BUILD. "
+    "MAINT 일 때만 maint_annual_amount(연 유지보수 금액, 부가세 별도, 원 단위 정수 — 견적서에 연 금액이 적혀 있지 않고 "
+    "월 금액만 있으면 0)와 maint_from · maint_to(유지보수 기간의 시작 · 종료일, YYYY-MM-DD)를 채운다. "
     "규칙 — customer: 수신처(고객사) 이름만. 세포아소프트 · 담당 영업사원 이름은 고객사가 아니다. "
+    "quote_no: 견적서에 적힌 견적번호 그대로. quote_date: 견적일자를 YYYY-MM-DD 로(견적유효일이 아니다). "
+    "purpose: 견적용도 · 건명 칸의 글 그대로. 견적서에 없으면 빈 문자열. "
     "solution: 경비관리 · 무전표 · e-Accounting · Expense 는 EXPENSE, 전자구매 · SRM · 구매 · Sourcing · Ordering 은 PROCURE, "
     "전자인장 · 인장관리 · 전자계약 은 SEAL. "
     "deployment: 클라우드서비스 · SaaS · 월 사용료 중심이면 SAAS, 고객 전용 프라이빗 클라우드로 전체를 구성하면 PCLOUD, "
@@ -257,6 +266,20 @@ def _qty(v: Any) -> float:
     except ValueError:
         return 0.0
     return round(n, 2) if 0 < n < 1_000_000 else 0.0
+
+
+def _ymd(v: Any) -> str:
+    """날짜 — 'YYYY-MM-DD' 만 돌려준다. '2026년 12월 20일' · '2026.12.20' · '2026/12/20' 도 받는다. 날짜가 아니면 빈 문자열."""
+    import datetime
+    import re
+
+    m = re.search(r"(\d{4})\D{1,3}(\d{1,2})\D{1,3}(\d{1,2})", str(v or ""))
+    if not m:
+        return ""
+    try:
+        return datetime.date(int(m.group(1)), int(m.group(2)), int(m.group(3))).isoformat()
+    except ValueError:
+        return ""
 
 
 def normalize_blocks(raw: Any) -> list[dict[str, Any]]:
@@ -317,8 +340,16 @@ def _extract_items(inp: ExtractItemsInput, ctx: dict[str, Any], settings: Settin
                 data = {}
     solution = str(data.get("solution") or "").strip().upper()
     deployment = str(data.get("deployment") or "").strip().upper()
+    kind = str(data.get("quote_kind") or "").strip().upper()
     out = {
         "customer": str(data.get("customer") or "").strip()[:150],
+        "quote_no": str(data.get("quote_no") or "").strip()[:40],
+        "quote_date": _ymd(data.get("quote_date")),
+        "purpose": str(data.get("purpose") or "").strip()[:200],
+        "quote_kind": kind if kind in ("BUILD", "MAINT") else "",
+        "maint_annual_amount": _money(data.get("maint_annual_amount")),
+        "maint_from": _ymd(data.get("maint_from")),
+        "maint_to": _ymd(data.get("maint_to")),
         "solution": solution if solution in ("EXPENSE", "PROCURE", "SEAL") else "",
         "deployment": deployment if deployment in ("ONPREM", "SAAS", "PCLOUD") else "",
         "onetime_amount": _money(data.get("onetime_amount")),

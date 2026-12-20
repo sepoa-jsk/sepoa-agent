@@ -153,6 +153,20 @@ def test_extract_items_stub_returns_empty_blocks(client):
     assert r.status_code == 200
     out = r.json()["output"]
     assert out["stub"] is True and out["parsed"] is False and out["blocks"] == []
+    # 머리 항목 · 견적 종류 · 유지보수 금액은 읽지 못하면 비어 있다(지어내지 않는다)
+    assert out["quote_no"] == "" and out["quote_date"] == "" and out["purpose"] == ""
+    assert out["quote_kind"] == "" and out["maint_annual_amount"] == 0 and out["maint_from"] == "" and out["maint_to"] == ""
+
+
+def test_ymd_accepts_korean_and_dotted_dates_only():
+    from app.tasks.quote import _ymd
+
+    assert _ymd("2026년 12월 20일") == "2026-12-20"
+    assert _ymd("2026.2.3") == "2026-02-03"
+    assert _ymd("2026-12-20") == "2026-12-20"
+    assert _ymd("견적일로부터 30일") == ""
+    assert _ymd("2026-13-40") == ""   # 달력에 없는 날짜는 버린다
+    assert _ymd(None) == ""
 
 
 def test_normalize_blocks_drops_unknown_and_keeps_document_numbers():
