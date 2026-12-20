@@ -37,7 +37,7 @@ function paint() {
     const b = document.createElement('button');
     // kind — 버튼 색(secondary · delete 등 ss-btn--*). gap — 앞 버튼과 띄워 묶음을 나눈다(2026-11-03 상세 화면)
     b.className = 'ss-btn ' + (act.primary ? 'ss-btn--save' : act.kind ? 'ss-btn--' + act.kind : 'ss-btn--default');
-    if (act.gap) b.style.marginLeft = '16px';
+    if (act.gap) { b.style.marginLeft = '16px'; b.classList.add('ss-btn--gap'); } // 묶음 사이 얇은 구분선(2026-12-19)
     b.textContent = act.label;
     if (act.id) b.id = act.id;
     if (act.disabled) b.disabled = true; // 예: 마지막 단계의 [다음]

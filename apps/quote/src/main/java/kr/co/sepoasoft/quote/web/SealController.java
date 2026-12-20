@@ -356,7 +356,26 @@ public class SealController {
     public ResponseEntity<byte[]> download(@PathVariable long id) {
         String no = savedColumn(id, "seal_no");
         if (no == null) throw new ApiException(HttpStatus.NOT_FOUND, "SEAL_NONE", "결재요청을 보낸 기록이 없습니다.");
-        String dlUrl = url.replaceFirst("/doCreate$", "/doDownload") + "?smNumber=" + java.net.URLEncoder.encode(no, StandardCharsets.UTF_8);
+        // 보관해 둔 날인 완료본(인장 동기화가 넣은 sq_quote_files.kind = SEALED)이 있으면 그것을 준다(2026-12-20 사용자 요청)
+        //   — 인장시스템에 닿지 않아도 받을 수 있다. 없으면 아래에서 인장시스템에 묻는다
+        try {
+            List<Map<String, Object>> kept = jdbc.queryForList(
+                    "SELECT file_name, content_type, data FROM sq_quote_files WHERE quote_id = ? AND kind = 'SEALED' ORDER BY id DESC LIMIT 1", id);
+            if (!kept.isEmpty() && kept.get(0).get("data") instanceof byte[] data && data.length > 0) {
+                String keptName = String.valueOf(kept.get(0).get("file_name"));
+                boolean keptZip = data.length > 1 && data[0] == 'P' && data[1] == 'K';
+                log.info("seal download quote={} no={} from kept file bytes={}", id, no, data.length);
+                return ResponseEntity.ok()
+                        .header("Content-Type", keptZip ? "application/zip" : "application/pdf")
+                        .header("X-Seal-Source", "kept")
+                        .header("Content-Disposition", "attachment; filename=\"" + no.replaceAll("[^A-Za-z0-9_.-]", "") + (keptZip ? ".zip" : ".pdf")
+                                + "\"; filename*=UTF-8''" + java.net.URLEncoder.encode(keptName, StandardCharsets.UTF_8).replace("+", "%20"))
+                        .body(data);
+            }
+        } catch (Exception e) {
+            log.warn("seal kept file not read quote={}: {}", id, e.getMessage()); // 칸이 없는 DB 등 — 인장시스템에서 받는다
+        }
+        String dlUrl =url.replaceFirst("/doCreate$", "/doDownload") + "?smNumber=" + java.net.URLEncoder.encode(no, StandardCharsets.UTF_8);
         HttpResponse<byte[]> r;
         try {
             r = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build().send(

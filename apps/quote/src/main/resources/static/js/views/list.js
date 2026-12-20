@@ -6,8 +6,8 @@
 //   상세 검색(2026-11-03): 담당자(작성자) · 구축형태 · 견적일(기간) · 고객사 · 견적번호.
 //   관리자는 전체를, 일반 사용자는 처음에 본인이 작성한 견적만 본다(담당자 = 본인). 필터에서 담당자를 '전체'로 바꾸면 모두 본다
 import { api } from '../api.js';
-import { h, won, toast, clear, debounce, resizableColumns, confirmModal } from '../ui.js';
-import { reviseQuote } from './quote/quote-actions.js';
+import { h, won, toast, clear, debounce, resizableColumns, confirmModal, openModal } from '../ui.js';
+import { reviseQuote, downloadSealDoc } from './quote/quote-actions.js';
 import { clearNewQuote } from './quote/wizard/index.js';
 import { store } from '../app.js';
 
@@ -21,7 +21,7 @@ const purposeOf = (memo) => (String(memo || '').match(/\[견적용도\]\s*(.+)/)
 // 칸 너비 고정 — 한 칸(고객사)이 남는 폭을 다 먹지 않게. 선택 칸 60px
 const COLS = [
   ['선택', 60], ['고객사', 200], ['견적용도', 340], ['견적일자', 100], ['견적번호', 160], ['차수', 60], ['솔루션', 100], ['구축형태', 140],
-  ['공급가액', 130], ['부가세', 110], ['합계금액', 130], ['월사용료', 120], ['상태', 80], ['날인신청번호', 150], ['결재상태', 110], ['작성자', 90],
+  ['공급가액', 130], ['부가세', 110], ['합계금액', 130], ['월사용료', 120], ['상태', 80], ['날인신청번호', 150], ['결재상태', 110], ['날인문서', 90], ['작성자', 90],
 ];
 // 인장시스템 결재상태(SM_STATUS) 이름 — 명세 ver1.3 '날인신청 상태코드'
 const SEAL_STATUS = { T: '임시저장', I: '결재요청', R: '결재반려', CW: '전자날인 대기', CP: '전자날인 처리중', CF: '전자날인 실패',
@@ -142,6 +142,8 @@ export async function renderList(root) {
       h('button', { class: 'ss-btn ss-btn--save', onclick: () => { clearNewQuote(); location.hash = '#/quotes/new'; } }, '신규'),
       h('button', { class: 'ss-btn ss-btn--save', onclick: onEdit }, '수정'),
       h('button', { class: 'ss-btn ss-btn--save', onclick: onRevise }, '차수 추가'),
+      // 인장 동기화 — 전자인장시스템 데이터 가져오기(오픈 전 1회성, 관리자만. 2026-12-19 사용자 요청)
+      me.role === 'ADMIN' ? h('button', { class: 'ss-btn ss-btn--secondary', onclick: openSealSync }, '인장 동기화') : null,
       h('button', { class: 'ss-btn ss-btn--save', onclick: onDelete }, '삭제'))));
 
   // ── 필터칩: 걸려 있는 조건이 있을 때만 ──
@@ -229,6 +231,7 @@ export async function renderList(root) {
       clear(tbody);
       if (!quotes.length) tbody.appendChild(emptyRow('조회된 견적이 없습니다.'));
       const sealCells = {};
+      const docCells = {};
       for (const q of quotes) {
         const open = () => { location.hash = `#/quotes/${q.id}`; };
         const purpose = purposeOf(q.memo);
@@ -251,27 +254,145 @@ export async function renderList(root) {
           h('td', { class: 'ss-cell--amount' }, Number(q.monthly_total) ? won(q.monthly_total) : '-'),
           h('td', { class: 'ss-cell--emphasis' }, STATUS[q.status] || q.status),
           // 날인신청번호 — 결재요청 때 인장시스템이 돌려준 번호(V23 seal_no, 2026-11-20 사용자 요청). 보내기 전이면 '-'
-          h('td', {}, q.seal_no || '-'),
+          //   누르면 인장시스템 날인요청 상세조회(명세 ver1.4 doDetail)를 창으로 보인다(2026-12-19 사용자 요청)
+          h('td', q.seal_no ? { class: 'ss-cell--link', onclick: (e) => e.stopPropagation() } : {},
+            q.seal_no ? h('a', { href: '#', title: '날인요청 상세조회', onclick: (e) => { e.preventDefault(); openSealInfo(q); } }, q.seal_no) : '-'),
           // 결재상태 — 마지막으로 읽은 값을 먼저 보이고, 아래에서 인장시스템에 다시 물어 바꾼다(2026-11-20 사용자 요청)
           (sealCells[q.id] = h('td', {}, q.seal_no ? (SEAL_STATUS[q.seal_status] || q.seal_status || '') : '-')),
+          // 날인문서 — 날인이 끝난(완료 C) 견적만 인장시스템 파일다운로드(명세 ver1.4 doDownload)로 받는다(2026-12-19 사용자 요청)
+          (docCells[q.id] = h('td', { onclick: (e) => e.stopPropagation() }, sealDocBtn(q, q.seal_status))),
           h('td', {}, q.created_by_name || '-')));
       }
       paintPager(total);
-      refreshSealStatus(quotes.filter((q) => q.seal_no), sealCells);
+      refreshSealStatus(quotes.filter((q) => q.seal_no), sealCells, docCells);
     } catch (err) {
       clear(tbody).appendChild(emptyRow(err.message));
       toast(err.message, 'err');
     }
   }
 
+  // 날인문서 칸 — 완료(C)면 [내려받기], 아니면 '-'
+  function sealDocBtn(q, status) {
+    if (!q.seal_no || status !== 'C') return '-';
+    return h('button', { type: 'button', class: 'ss-btn ss-btn--secondary', style: 'height:26px;padding:0 10px;font-size:12px', title: '날인 완료 문서 내려받기',
+      onclick: (e) => downloadSealDoc(q, e.currentTarget) }, '내려받기');
+  }
+
+  // 인장 동기화 창 — 날인신청번호(SM…)를 넣으면 한 건씩 인장시스템에서 읽어 온다(목록 조회가 없어 번호를 받아야 한다).
+  //   번호를 비우면 견적자동화에서 보낸 건의 결재상태만 맞춘다. 10건씩 나눠 보내며 줄마다 결과를 보인다. 다시 돌려도 같은 결과
+  function openSealSync() {
+    const ACTION = { CREATED: '가져옴', UPDATED: '상태 맞춤', SAME: '변동 없음', SKIPPED: '건너뜀', NOT_FOUND: '없는 번호', ERROR: '오류' };
+    const input = h('textarea', { class: 'ss-input', rows: 6, style: 'width:100%;height:auto;padding:8px;font-family:inherit;line-height:1.6',
+      placeholder: '한 줄에 한 건 — 날인신청번호 다음에 사용처(고객사)를 적습니다\n예) SMR25021200116  CJ올리브네트웍스\n    SM261202000003' });
+    const note = h('div', { style: 'margin:8px 0;font-size:12px;color:#667085;line-height:1.7' },
+      '번호를 비워 두면 견적자동화에서 결재요청한 건의 결재상태만 맞춥니다. 번호를 넣으면 인장시스템의 완료 건(날인용도 견적서)을 견적 목록으로 가져오고 날인 완료본을 첨부로 보관합니다. 번호 뒤에 통합관리대장의 사용처를 적으면 고객사로 넣고, 고객사 마스터에 없으면 등록합니다.');
+    const prog = h('div', { style: 'margin-top:8px;font-size:13px;font-weight:600' });
+    const rows = h('tbody');
+    const result = h('div', { class: 'ss-gridwrap', style: 'margin-top:8px;max-height:280px;overflow:auto;display:none' },
+      h('table', { class: 'ss-grid', style: 'width:100%' },
+        h('thead', {}, h('tr', {}, ...['날인신청번호', '결재상태', '처리', '견적번호', '고객사', '날인문서', '내용'].map((t) => h('th', {}, t)))), rows));
+    const runBtn = h('button', { class: 'btn btn-primary', onclick: run }, '가져오기');
+    const m = openModal({ title: '인장 동기화 — 전자인장시스템 데이터 가져오기', body: h('div', { style: 'font-size:13px' }, input, note, prog, result),
+      footer: [runBtn, h('button', { class: 'btn', onclick: () => m.close() }, '닫기')] });
+    m.back.querySelector('.modal').style.width = '860px';
+    async function run() {
+      // 줄마다 번호 하나 + (있으면) 사용처. 한 줄에 번호가 여럿이면 번호만 읽는다
+      const customers = {};
+      let nos = [];
+      for (const line of input.value.split(/\r?\n/)) {
+        const found = line.toUpperCase().match(/SMR?[0-9]{6,}/g) || [];
+        nos.push(...found);
+        if (found.length === 1) {
+          const rest = line.slice(line.toUpperCase().indexOf(found[0]) + found[0].length).replace(/^[\s,;|]+/, '').trim();
+          if (rest) customers[found[0]] = rest;
+        }
+      }
+      nos = [...new Set(nos)];
+      const typed = input.value.trim();
+      if (typed && !nos.length) return toast('날인신청번호(SM…)를 찾지 못했습니다.', 'err');
+      runBtn.disabled = true; input.disabled = true;
+      try {
+        if (!nos.length) nos = (await api.sealSyncOwn()).numbers || [];
+        if (!nos.length) { prog.textContent = '결재요청한 견적이 없습니다.'; return; }
+        clear(rows); result.style.display = '';
+        const count = {};
+        const fills = []; // 가져온 견적(IM…) — 끝난 뒤 견적서를 읽어 금액 · 솔루션을 채운다
+        for (let i = 0; i < nos.length; i += 10) {
+          prog.textContent = `가져오는 중… ${Math.min(i + 10, nos.length)} / ${nos.length}`;
+          let list;
+          try { list = (await api.sealSync(nos.slice(i, i + 10), customers)).results || []; }
+          catch (err) { list = nos.slice(i, i + 10).map((no) => ({ no, action: 'ERROR', message: err.message })); }
+          for (const r of list) {
+            count[r.action] = (count[r.action] || 0) + 1;
+            const custTd = h('td', { class: 'ss-cell--left' }, r.customer || '-');
+            const noteTd = h('td', { class: 'ss-cell--left' }, r.subject ? `${r.message} — ${r.subject}` : r.message || '');
+            if (r.quoteId && String(r.quoteNo || '').startsWith('IM') && r.file && !/못|없습니다/.test(r.file)) fills.push({ r, custTd, noteTd });
+            rows.appendChild(h('tr', {}, h('td', {}, r.no), h('td', {}, r.statusName || '-'),
+              h('td', { style: r.action === 'ERROR' || r.action === 'NOT_FOUND' ? 'color:#D92D20;font-weight:600' : 'font-weight:600' }, ACTION[r.action] || r.action),
+              h('td', {}, r.quoteNo || '-'), custTd, h('td', { class: 'ss-cell--left' }, r.file || '-'), noteTd));
+          }
+        }
+        // 견적서 읽기 — 한 건에 십몇 초(AI). 한 건씩 차례로
+        let filled = 0;
+        for (let i = 0; i < fills.length; i++) {
+          const { r, custTd, noteTd } = fills[i];
+          prog.textContent = `견적서 읽는 중… ${i + 1} / ${fills.length} (${r.quoteNo})`;
+          try {
+            const f = await api.sealSyncFill(r.quoteId);
+            if (f.customer) custTd.textContent = f.customer;
+            noteTd.textContent = [store.solutionName(f.solution) || f.solution, DEP[f.deployment] || f.deployment,
+              f.onetime ? `공급가액 ${won(f.onetime)}` : '', f.monthly ? `월 ${won(f.monthly)}` : ''].filter(Boolean).join(' · ') || '견적서에서 읽은 값이 없습니다';
+            filled++;
+          } catch (err) {
+            noteTd.textContent = `견적서 읽기 실패 — ${err.message}`;
+            noteTd.style.color = '#D92D20';
+          }
+        }
+        prog.textContent = `끝났습니다 — 전체 ${nos.length}건: ` + Object.entries(count).map(([k, n]) => `${ACTION[k] || k} ${n}`).join(' · ')
+          + (fills.length ? ` / 견적서 읽기 ${filled} / ${fills.length}` : '');
+        load();
+      } catch (err) {
+        prog.textContent = err.message;
+      } finally {
+        runBtn.disabled = false; input.disabled = false;
+      }
+    }
+  }
+
+  // 날인요청 상세조회 창 — 인장시스템이 지금 돌려주는 값(doDetail). 닿지 않으면 마지막으로 읽은 번호 · 상태만 보인다
+  async function openSealInfo(q) {
+    const body = h('div', { style: 'font-size:13px' }, '인장시스템에서 읽는 중…');
+    const dlBtn = h('button', { class: 'btn', disabled: true, onclick: (e) => downloadSealDoc(q, e.currentTarget) }, '날인 문서 내려받기');
+    const m = openModal({ title: `날인요청 상세조회 — ${q.seal_no}`, body,
+      footer: [dlBtn, h('button', { class: 'btn btn-primary', onclick: () => m.close() }, '닫기')] });
+    m.back.querySelector('.modal').style.width = '600px';
+    try {
+      const s = await api.sealInfo(q.id);
+      if (!s || !s.no) { body.textContent = '결재요청을 보낸 기록이 없습니다.'; return; }
+      const row = (k, v) => h('tr', {}, h('th', { style: 'width:130px;text-align:left;padding:7px 10px;background:#F8FAFC;border:1px solid #E4E7EC;font-weight:600;color:#475467' }, k),
+        h('td', { style: 'padding:7px 10px;border:1px solid #E4E7EC' }, v || '-'));
+      body.replaceChildren(
+        h('table', { style: 'width:100%;border-collapse:collapse' },
+          row('날인신청번호', s.no), row('결재상태', s.name || s.status), row('신청명', s.subject),
+          row('신청자', s.requester ? `${s.requester}${s.requesterId ? ' ( ' + s.requesterId + ' )' : ''}` : ''),
+          row('신청구분', s.applyType), row('전자/실물', s.medium), row('날인용도', s.use), row('첨부파일 연계번호', s.attachNo)),
+        ...(s.live ? [] : [h('div', { style: 'margin-top:8px;color:#B54708;font-size:12px' }, '인장시스템에 연결하지 못해 마지막으로 읽은 번호 · 상태만 보입니다.')]));
+      dlBtn.disabled = !s.downloadable;
+      dlBtn.title = s.downloadable ? '' : '날인이 완료된 문서만 받을 수 있습니다';
+    } catch (err) {
+      body.textContent = err.message;
+    }
+  }
+
   // 결재상태 새로 읽기 — 날인신청번호가 있는 줄만, 4건씩 나눠 묻는다. 못 읽으면 마지막으로 읽은 값을 그대로 둔다
-  async function refreshSealStatus(rows, cells) {
+  async function refreshSealStatus(rows, cells, docCells = {}) {
     const queue = [...rows];
     const work = async () => {
       for (let q = queue.shift(); q; q = queue.shift()) {
         try {
           const r = await api.sealStatus(q.id);
           if (r && r.status && cells[q.id] && cells[q.id].isConnected) cells[q.id].textContent = r.name || r.status;
+          if (r && r.status && docCells[q.id] && docCells[q.id].isConnected) docCells[q.id].replaceChildren(sealDocBtn(q, r.status));
         } catch { /* 그대로 둔다 */ }
       }
     };

@@ -123,3 +123,77 @@ def _verify(inp: VerifyInput, ctx: dict[str, Any], settings: Settings) -> TaskRe
 register(Task(id="quote.verify_checks", app="quote",
               description="결재요청 전 AI 검증 (LLM) — 견적앱이 정의한 검증 항목 · 프롬프트로 보고내역을 항목별 적합/부적합 판정",
               input_model=VerifyInput, handler=_verify, tags=["quote"]))
+
+
+# ── 예전 견적서에서 견적 항목 뽑기(2026-12-20) ──────────────────────────────────
+# 전자인장시스템에서 가져온 날인 완료 견적서(PDF 글자)를 읽어 고객사 · 솔루션 · 구축형태 · 금액을 돌려준다.
+# 시스템 프롬프트는 CLI 모드에서 명령줄 인자로 넘어간다 — Windows cmd 가 해석하는 세로줄 글자를 쓰지 않는다.
+# 견적앱의 '인장 동기화'가 가져온 견적(IM…)의 빈 칸을 채우는 데 쓴다. 글에 없는 값은 빈 값 · 0 으로 둔다(지어내지 않는다).
+
+
+class ExtractQuoteInput(BaseModel):
+    #: 견적서 PDF 에서 뽑은 글자(앞 몇 쪽)
+    text: str = Field(..., min_length=1, max_length=30_000)
+    #: 인장시스템 신청명 · 파일 이름 — 고객사 · 솔루션을 짐작하는 보조 단서
+    subject: str = Field("", max_length=300)
+    file_name: str = Field("", max_length=300)
+
+
+EXTRACT_SYSTEM = (
+    "너는 세포아소프트 견적서를 읽어 항목을 뽑는 도구다. 견적서 글자(PDF 에서 뽑아 줄 순서가 흐트러져 있다)를 읽고 JSON 하나만 출력한다"
+    "(설명 · 코드블록 없이): "
+    '{"customer":"고객사명","solution":"코드","deployment":"코드",'
+    '"onetime_amount":0,"monthly_amount":0,"purpose":"견적용도 한 줄"}. '
+    "solution 코드는 EXPENSE, PROCURE, SEAL 중 하나이고 deployment 코드는 ONPREM, SAAS, PCLOUD 중 하나다(모르면 빈 문자열). "
+    "규칙 — customer: 수신처(고객사) 이름만. 세포아소프트 · 담당 영업사원 이름은 고객사가 아니다. "
+    "solution: 경비관리 · 무전표 · e-Accounting · Expense 는 EXPENSE, 전자구매 · SRM · 구매 · Sourcing · Ordering 은 PROCURE, "
+    "전자인장 · 인장관리 · 전자계약 은 SEAL. "
+    "deployment: 클라우드서비스 · SaaS · 월 사용료 중심이면 SAAS, 고객 전용 프라이빗 클라우드로 전체를 구성하면 PCLOUD, "
+    "구축형 · 온프레미스 · 라이선스 일시불이면 ONPREM. "
+    "onetime_amount: 부가세 별도 일시불 합계(셋업비 · 구축비 · 라이선스 · 개발비)를 원 단위 정수로. "
+    "monthly_amount: 부가세 별도 월 사용료 합계를 원 단위 정수로. "
+    "견적서 머리의 큰 금액(₩ 로 시작)을 우선한다. 글에서 확인할 수 없는 값은 빈 문자열 또는 0 으로 둔다."
+)
+
+
+def _extract_quote(inp: ExtractQuoteInput, ctx: dict[str, Any], settings: Settings) -> TaskResult:
+    import json
+    import re
+
+    prompt = f"## 신청명\n{inp.subject or '-'}\n\n## 파일 이름\n{inp.file_name or '-'}\n\n## 견적서 글자\n{inp.text}\n\n위 견적서의 항목을 JSON 으로 뽑아라."
+    r = llm.complete(settings, system=EXTRACT_SYSTEM, prompt=prompt, model=ctx.get("options", {}).get("model"), max_tokens=500)
+    data: dict[str, Any] = {}
+    if not r.stub:
+        m = re.search(r"\{.*\}", r.text, re.S)
+        if m:
+            try:
+                got = json.loads(m.group(0))
+                data = got if isinstance(got, dict) else {}
+            except ValueError:
+                data = {}
+
+    def money(v: Any) -> int:
+        try:
+            n = int(float(str(v).replace(",", "").strip() or 0))
+        except ValueError:
+            return 0
+        return n if n > 0 else 0
+
+    solution = str(data.get("solution") or "").strip().upper()
+    deployment = str(data.get("deployment") or "").strip().upper()
+    out = {
+        "customer": str(data.get("customer") or "").strip()[:150],
+        "solution": solution if solution in ("EXPENSE", "PROCURE", "SEAL") else "",
+        "deployment": deployment if deployment in ("ONPREM", "SAAS", "PCLOUD") else "",
+        "onetime_amount": money(data.get("onetime_amount")),
+        "monthly_amount": money(data.get("monthly_amount")),
+        "purpose": str(data.get("purpose") or "").strip()[:200],
+        "parsed": bool(data),
+        "stub": r.stub,
+    }
+    return TaskResult(output=out, model=r.model, input_tokens=r.input_tokens, output_tokens=r.output_tokens)
+
+
+register(Task(id="quote.extract_quote", app="quote",
+              description="예전 견적서 글자에서 고객사 · 솔루션 · 구축형태 · 금액 뽑기 (LLM) — 인장시스템에서 가져온 견적의 빈 칸을 채운다",
+              input_model=ExtractQuoteInput, handler=_extract_quote, tags=["quote"]))

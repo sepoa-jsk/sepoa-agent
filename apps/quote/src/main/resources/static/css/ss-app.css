@@ -413,3 +413,23 @@ tr.qz-zero td:first-child { opacity: 1; }
 .q2-aiv__gate--bad { background: #FFF1F2; color: #BE123C; }
 /* 팝업 안 여러 줄 입력칸 — .ss-input 의 한 줄 높이(32px) 대신 rows 만큼(2026-12-14) */
 .q2-seal textarea.ss-input { height: auto; padding: 6px 10px; line-height: 1.5; }
+
+/* ── 견적 작성 가독성 개선(2026-12-19 사용자 요청) — 구조는 그대로, 눈이 가는 순서만 정리 ──
+   ① 빨강은 오른쪽 견적 요약의 견적금액 하나에만. 행 금액 · 블록 소계는 진한 글씨
+   ② 기준단가는 옅게 — 제안단가(파란 칸)와 금액으로 눈이 가게
+   ③ 블록 머리: 버튼 묶음은 이름 옆, 적용율 · 소계는 항상 오른쪽 끝
+   ④ 단계 줄은 한 줄(58px → 44px)로 낮춰 표가 보이는 영역을 넓힌다
+   ⑤ 위 버튼 줄의 묶음 사이에 얇은 구분선 */
+.qz-wiz .ss-grid td.ss-cell--amount { color: #101828; font-weight: 600; font-variant-numeric: tabular-nums; }
+.qz-wiz .qz-group__sum b { color: #101828; }
+.qz-wiz .ss-grid td:has(+ td > input[style*="--primary-weak"]) > input { color: #667085; font-weight: 400; }
+.qz-wiz .qz-group > span[style*="margin-left:auto"], .qz-wiz .qz-group > span[style*="margin-left: auto"], .qz-wiz .qz-group__sum { order: 2; }
+.qz-wiz .qz-group__tools { margin-left: 8px; }
+.qz-wiz .qz-group__sum { margin-right: 0; }
+.qz-wiz .steps { height: 44px; margin-bottom: 12px; }
+.qz-wiz .steps .n { width: 24px; height: 24px; font-size: 12px; }
+.qz-wiz .steps .done .n { font-size: 12px; }
+.qz-wiz .steps__txt { flex-direction: row; align-items: baseline; gap: 8px; }
+.qz-wiz .steps__txt small { margin-top: 0; }
+.ss-btn--gap { position: relative; }
+.ss-btn--gap::before { content: ""; position: absolute; left: -9px; top: 6px; bottom: 6px; width: 1px; background: #D0D5DD; }

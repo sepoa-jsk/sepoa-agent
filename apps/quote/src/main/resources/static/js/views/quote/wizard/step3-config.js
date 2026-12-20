@@ -686,7 +686,7 @@ export async function openPreview(wiz) {
   const s = wiz.get();
   if (!s.blocks || !s.blocks.length) return toast('템플릿을 불러오거나 3단계(구성)에서 견적 구성을 만든 뒤 미리볼 수 있습니다.', 'err');
   recalcBlocks(s); // 행 금액(amount)을 채운다 — 서버는 보낸 금액을 그대로 합산한다
-  const frame = h('iframe', { style: 'width:100%;height:72vh;border:1px solid #E7EAF0;background:#fff' });
+  const frame = h('iframe', { style: 'width:100%;height:min(80vh, calc(96vh - 150px));border:1px solid #E7EAF0;background:#fff' }); // 72vh → 80vh(2026-12-19 — 견적서가 한눈에 더 보이게). 낮은 화면에서는 아래 버튼 줄이 잘리지 않게 줄인다
   const info = h('span', { style: 'font-size:12px;color:var(--text-3);margin-right:8px' }, '그리는 중...');
   const printBtn = h('button', { class: 'btn', disabled: true, onclick: () => frame.contentWindow.print() }, '인쇄 · PDF 저장');
   const m = openModal({
@@ -696,6 +696,7 @@ export async function openPreview(wiz) {
   });
   const box = m.back.querySelector('.modal');
   box.style.width = '880px';
+  box.style.maxHeight = '96vh'; // 창 높이 한도를 88vh → 96vh 로(2026-12-19) — 견적서가 더 보이고 아래 버튼 줄이 잘리지 않게
   box.querySelector('.modal-body').style.padding = '12px';
   previewControls(frame, box, () => m.close());
   try {
@@ -1049,9 +1050,9 @@ export async function renderStep3(root, state, wiz) {
     const spec = h('textarea', { class: 'ss-cellinput qz-spec',
       oninput: (e) => { r[specKey] = e.target.value; e.target.rows = lines(e.target.value); touched(); } }); // 입력 중에는 다 보인다
     spec.value = r[specKey] || '';
-    spec.rows = Math.min(3, lines(spec.value)); // 표가 길어지지 않게 3줄까지 — 누르면 다 보인다
+    spec.rows = Math.min(2, lines(spec.value)); // 표가 길어지지 않게 2줄까지 — 누르면 다 보인다(2026-12-19 3줄 → 2줄)
     spec.addEventListener('focus', () => { spec.rows = lines(spec.value); });
-    spec.addEventListener('blur', () => { spec.rows = Math.min(3, lines(spec.value)); });
+    spec.addEventListener('blur', () => { spec.rows = Math.min(2, lines(spec.value)); });
     const sel = h('td', {}, h('input', { type: 'checkbox', 'aria-label': '선택', checked: picked.has(r),
       onchange: (e) => { if (e.target.checked) picked.add(r); else picked.delete(r); } }));
     const proposed = money('proposed_price', 'background:var(--primary-weak);color:var(--primary);font-weight:600');

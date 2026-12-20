@@ -1,0 +1,586 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>견적 작성 — 한 화면 작업 공간 구조안</title>
+<!-- 2026-12-19 구조안 목업. 견적(CPQ) 솔루션 화면 조사 결과를 반영: 시작 질문 한 장 → 한 화면 작업 공간(품목 표 + 요약 · 견적서 · 점검 패널).
+     숫자는 설명용 예시(전자구매 온프레미스 · 대기업 · 상주, 솔루션 적용율 60% · 인건비 적용율 65%). -->
+<style>
+:root {
+  --primary: #0747A6; --primary-weak: #E8F0FB; --primary-hover: #063A87;
+  --navy: #0F172A; --line: #DFE1E6; --line-2: #EBECF0;
+  --text: #172B4D; --text-2: #5E6C84; --text-3: #8993A4;
+  --bg: #F4F5F7; --white: #fff;
+  --danger: #DE350B; --danger-bg: #FFEBE6; --warn: #FF8B00; --warn-bg: #FFFAE6; --ok: #00875A; --ok-bg: #E3FCEF;
+  --radius: 3px;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; font-family: Pretendard, "Noto Sans KR", -apple-system, sans-serif; font-size: 13px; color: var(--text); background: var(--bg); }
+button { font: inherit; cursor: pointer; }
+input, select { font: inherit; color: inherit; }
+.app { display: flex; flex-direction: column; height: 100vh; min-width: 1280px; }
+
+/* 목업 전환 줄 — 실제 화면에는 없다 */
+.mock-switch { display: flex; align-items: center; gap: 8px; padding: 6px 16px; background: var(--navy); color: #CBD5E1; font-size: 12px; }
+.mock-switch b { color: #fff; font-weight: 600; margin-right: 8px; }
+.mock-switch button { height: 24px; padding: 0 10px; border: 1px solid #475569; border-radius: var(--radius); background: transparent; color: #CBD5E1; }
+.mock-switch button.on { background: #fff; color: var(--navy); border-color: #fff; font-weight: 600; }
+
+/* 제목 줄 */
+.titlebar { display: flex; align-items: center; gap: 10px; height: 52px; padding: 0 16px; background: var(--white); border-bottom: 1px solid var(--line); }
+.titlebar h1 { margin: 0; font-size: 16px; font-weight: 700; }
+.titlebar .meta { color: var(--text-2); }
+.titlebar .meta b { color: var(--text); font-weight: 600; }
+.tag { display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 10px; font-size: 11px; font-weight: 600; background: var(--primary-weak); color: var(--primary); }
+.tag.gray { background: var(--line-2); color: var(--text-2); }
+.tag.warn { background: var(--warn-bg); color: #974F0C; }
+.tag.ok { background: var(--ok-bg); color: var(--ok); }
+.tag.danger { background: var(--danger-bg); color: var(--danger); }
+.spacer { flex: 1; }
+.saved { display: inline-flex; align-items: center; gap: 5px; color: var(--text-3); font-size: 12px; }
+.saved i { width: 6px; height: 6px; border-radius: 50%; background: var(--ok); }
+.btn { height: 32px; padding: 0 14px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--white); color: var(--text); font-weight: 500; }
+.btn:hover { background: var(--bg); }
+.btn.primary { background: var(--primary); border-color: var(--primary); color: #fff; font-weight: 600; }
+.btn.primary:hover { background: var(--primary-hover); }
+.btn.sm { height: 26px; padding: 0 10px; font-size: 12px; }
+.btn.icon { width: 32px; padding: 0; }
+
+/* 작업 공간 */
+.work { flex: 1; display: flex; min-height: 0; }
+.main { flex: 1; min-width: 0; display: flex; flex-direction: column; padding: 12px 12px 12px 16px; gap: 10px; overflow: auto; }
+.side { flex: 0 0 420px; display: flex; flex-direction: column; background: var(--white); border-left: 1px solid var(--line); min-height: 0; }
+
+/* 기본정보 한 줄 */
+.basic { display: flex; align-items: center; gap: 14px; padding: 8px 12px; background: var(--white); border: 1px solid var(--line); border-radius: var(--radius); flex-wrap: wrap; }
+.basic label { display: inline-flex; align-items: center; gap: 6px; color: var(--text-2); font-size: 12px; }
+.basic input, .basic select { height: 28px; padding: 0 8px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--white); }
+.req { color: var(--danger); }
+
+/* 품목 추가 줄 */
+.addbar { display: flex; align-items: center; gap: 8px; position: relative; }
+.addbar .search { flex: 1; max-width: 520px; position: relative; }
+.addbar .search input { width: 100%; height: 34px; padding: 0 12px 0 34px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--white); }
+.addbar .search svg { position: absolute; left: 10px; top: 9px; color: var(--text-3); }
+.suggest { position: absolute; top: 38px; left: 0; right: 0; z-index: 5; background: var(--white); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: 0 6px 16px rgba(9,30,66,.15); display: none; }
+.suggest.open { display: block; }
+.suggest div { display: flex; align-items: center; gap: 10px; padding: 8px 12px; cursor: pointer; }
+.suggest div:hover, .suggest div.on { background: var(--primary-weak); }
+.suggest small { color: var(--text-3); }
+.suggest .price { margin-left: auto; font-variant-numeric: tabular-nums; color: var(--text-2); }
+
+/* 블록 */
+.block { background: var(--white); border: 1px solid var(--line); border-radius: var(--radius); }
+.block__head { display: flex; align-items: center; gap: 10px; height: 42px; padding: 0 12px; border-bottom: 1px solid var(--line); }
+.block.closed .block__head { border-bottom: 0; }
+.block.closed .block__body { display: none; }
+.caret { width: 22px; height: 22px; border: 0; background: transparent; color: var(--text-2); display: inline-flex; align-items: center; justify-content: center; }
+.block.closed .caret svg { transform: rotate(-90deg); }
+.block__no { width: 20px; height: 20px; border-radius: 50%; background: var(--line-2); color: var(--text-2); font-size: 11px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; }
+.block__name { font-size: 14px; font-weight: 700; }
+.block__rate { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; color: var(--text-2); font-size: 12px; }
+.block__rate input { width: 54px; height: 26px; text-align: right; padding: 0 6px; border: 1px solid var(--line); border-radius: var(--radius); font-weight: 600; }
+.block__sum { margin-left: 20px; color: var(--text-2); font-size: 12px; }
+.block__sum b { margin-left: 8px; font-size: 14px; color: var(--text); font-variant-numeric: tabular-nums; }
+.subtabs { display: flex; gap: 2px; padding: 8px 12px 0; }
+.subtabs button { height: 28px; padding: 0 12px; border: 1px solid transparent; border-bottom: 0; border-radius: var(--radius) var(--radius) 0 0; background: transparent; color: var(--text-2); }
+.subtabs button.on { background: var(--primary-weak); color: var(--primary); font-weight: 600; }
+
+table.grid { width: 100%; border-collapse: collapse; }
+.grid th { height: 32px; padding: 0 10px; background: #F8FAFC; border-bottom: 1px solid var(--line); color: var(--text-2); font-size: 12px; font-weight: 600; text-align: left; white-space: nowrap; }
+.grid td { height: 36px; padding: 0 10px; border-bottom: 1px solid var(--line-2); }
+.grid tr:last-child td { border-bottom: 0; }
+.grid .num { text-align: right; font-variant-numeric: tabular-nums; }
+.grid th.num { text-align: right; }
+.grid .name { font-weight: 600; }
+.grid .name small { display: block; font-weight: 400; color: var(--text-3); font-size: 11px; }
+.cell { width: 100%; height: 26px; padding: 0 6px; border: 1px solid transparent; border-radius: var(--radius); background: transparent; text-align: right; font-variant-numeric: tabular-nums; }
+.cell:hover { border-color: var(--line); background: var(--white); }
+.cell.prop { background: var(--primary-weak); color: var(--primary); font-weight: 600; }
+.locked { color: var(--text-3); background: #F8FAFC; }
+.rowtoggle { width: 20px; height: 20px; border: 0; background: transparent; color: var(--text-3); }
+tr.open .rowtoggle svg { transform: rotate(90deg); }
+tr.drawer { display: none; }
+tr.open + tr.drawer { display: table-row; }
+tr.drawer td { height: auto; padding: 8px 10px 10px 44px; background: #FAFBFC; color: var(--text-2); }
+.drawer dl { display: grid; grid-template-columns: 72px 1fr 72px 1fr; gap: 4px 12px; margin: 0; }
+.drawer dt { color: var(--text-3); font-size: 12px; }
+.drawer dd { margin: 0; }
+tr.flag td { background: var(--warn-bg); }
+.pct { display: inline-block; min-width: 38px; text-align: right; font-size: 11px; color: var(--text-3); }
+tr.flag .pct { color: #974F0C; font-weight: 700; }
+
+/* 단가 근거 */
+.tip { position: relative; }
+.tip .bubble { display: none; position: absolute; right: 0; top: 30px; z-index: 6; width: 230px; padding: 10px 12px; background: var(--navy); color: #E2E8F0; border-radius: var(--radius); font-size: 12px; text-align: left; line-height: 1.7; }
+.tip:hover .bubble { display: block; }
+.bubble b { color: #fff; float: right; font-variant-numeric: tabular-nums; }
+.bubble hr { border: 0; border-top: 1px solid #334155; margin: 6px 0; }
+
+/* 인력투입계획 */
+.plan th, .plan td { text-align: center; padding: 0 6px; }
+.plan td:first-child, .plan th:first-child { text-align: left; padding-left: 12px; }
+.plan .mm { display: inline-block; width: 34px; height: 22px; line-height: 22px; border-radius: var(--radius); background: var(--primary-weak); color: var(--primary); font-weight: 600; font-size: 12px; }
+.plan .mm.zero { background: transparent; color: var(--text-3); font-weight: 400; }
+
+/* 오른쪽 패널 */
+.side__tabs { display: flex; border-bottom: 1px solid var(--line); padding: 0 8px; }
+.side__tabs button { height: 42px; padding: 0 14px; border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--text-2); font-weight: 500; display: inline-flex; align-items: center; gap: 6px; }
+.side__tabs button.on { color: var(--primary); border-bottom-color: var(--primary); font-weight: 700; }
+.badge { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--warn); color: #fff; font-size: 11px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; }
+.pane { display: none; flex: 1; overflow: auto; padding: 14px 16px; }
+.pane.on { display: block; }
+.sum-row { display: flex; align-items: center; justify-content: space-between; height: 32px; color: var(--text-2); }
+.sum-row b { color: var(--text); font-variant-numeric: tabular-nums; }
+.sum-row.total { height: 46px; margin-top: 4px; border-top: 1px solid var(--line); font-weight: 700; color: var(--text); }
+.sum-row.total b { font-size: 20px; color: var(--danger); }
+.sum-box { margin: 8px 0; padding: 10px 12px; background: var(--primary-weak); border-radius: var(--radius); }
+.sum-box h4 { margin: 0 0 8px; font-size: 12px; color: var(--primary); }
+.sum-box .line { display: flex; gap: 8px; align-items: center; }
+.sum-box select, .sum-box input { height: 28px; padding: 0 8px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--white); }
+.sum-box input { flex: 1; text-align: right; min-width: 0; }
+h3.sec { margin: 18px 0 6px; font-size: 12px; color: var(--text-3); font-weight: 600; }
+.bar { display: flex; height: 8px; border-radius: 4px; overflow: hidden; background: var(--line-2); margin-bottom: 8px; }
+.bar i { display: block; }
+.legend { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--text-2); }
+.legend span { display: flex; align-items: center; gap: 6px; }
+.legend i { width: 8px; height: 8px; border-radius: 2px; }
+.legend b { margin-left: auto; color: var(--text); font-variant-numeric: tabular-nums; }
+
+/* 보기 전환 */
+.seg { display: inline-flex; margin-left: 12px; border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+.seg button { height: 30px; padding: 0 14px; border: 0; border-right: 1px solid var(--line); background: var(--white); color: var(--text-2); }
+.seg button:last-child { border-right: 0; }
+.seg button.on { background: var(--primary); color: #fff; font-weight: 600; }
+
+/* 견적서 영역 */
+.docview { display: none; flex-direction: column; min-width: 0; min-height: 0; background: #E9ECF0; border-left: 1px solid var(--line); }
+.docview__bar { display: flex; align-items: center; gap: 8px; height: 42px; padding: 0 12px; background: var(--white); border-bottom: 1px solid var(--line); }
+.docview__bar b { font-size: 14px; margin-right: 4px; }
+.zoom { display: inline-flex; align-items: center; gap: 4px; color: var(--text-2); font-size: 12px; font-variant-numeric: tabular-nums; }
+.icon-sm { width: 26px; padding: 0 !important; }
+.docview__scroll { flex: 1; overflow: auto; padding: 20px; }
+.sheet { width: 794px; margin: 0 auto; transform-origin: top center; }
+body.mode-doc .main { display: none; }
+body.mode-doc .docview { display: flex; flex: 1; }
+body.mode-split .side { display: none; }
+body.mode-split .docview { display: flex; flex: 0 0 48%; }
+body.mode-split .hide-split { display: none; }
+body.view-start .docview { display: none !important; }
+
+/* 견적서 용지 */
+.paper { background: var(--white); border: 1px solid var(--line); box-shadow: 0 2px 10px rgba(9,30,66,.12); padding: 56px 52px; min-height: 1123px; font-size: 13px; color: #222; }
+.paper h2 { margin: 0 0 28px; text-align: center; font-size: 26px; letter-spacing: 14px; }
+.paper .to { display: flex; justify-content: space-between; margin-bottom: 18px; line-height: 1.8; }
+.paper .amount { padding: 12px 14px; border: 1px solid #222; margin-bottom: 16px; font-size: 15px; display: flex; justify-content: space-between; font-weight: 700; }
+.paper table { width: 100%; border-collapse: collapse; }
+.paper th, .paper td { border: 1px solid #999; padding: 7px 10px; }
+.paper th { background: #F1F5F9; }
+.paper td.r { text-align: right; font-variant-numeric: tabular-nums; }
+.paper .grp td { background: #F8FAFC; font-weight: 700; }
+.paper mark { background: #FFF3BF; }
+
+/* 점검 탭 */
+.check { display: flex; gap: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius); margin-bottom: 8px; }
+.check.warn { border-color: #FFD591; background: var(--warn-bg); }
+.check .dot { flex: 0 0 8px; height: 8px; margin-top: 5px; border-radius: 50%; background: var(--ok); }
+.check.warn .dot { background: var(--warn); }
+.check p { margin: 0; line-height: 1.5; }
+.check small { color: var(--text-2); }
+.check a { color: var(--primary); cursor: pointer; white-space: nowrap; margin-left: auto; font-size: 12px; }
+.flow { display: flex; align-items: flex-start; margin-top: 6px; }
+.flow div { flex: 1; text-align: center; position: relative; font-size: 12px; color: var(--text-3); }
+.flow div::before { content: ""; display: block; width: 14px; height: 14px; margin: 0 auto 6px; border-radius: 50%; border: 2px solid var(--line); background: var(--white); position: relative; z-index: 1; }
+.flow div::after { content: ""; position: absolute; top: 6px; left: 50%; width: 100%; height: 2px; background: var(--line); }
+.flow div:last-child::after { display: none; }
+.flow div.done { color: var(--text); font-weight: 600; }
+.flow div.done::before { border-color: var(--primary); background: var(--primary); }
+
+/* 시작 질문 */
+.start { flex: 1; overflow: auto; display: none; padding: 28px 0 40px; }
+.start__card { width: 760px; margin: 0 auto; background: var(--white); border: 1px solid var(--line); border-radius: var(--radius); padding: 24px 28px; }
+.start__card h2 { margin: 0 0 4px; font-size: 18px; }
+.start__card > p { margin: 0 0 18px; color: var(--text-2); }
+.q { padding: 14px 0; border-top: 1px solid var(--line-2); }
+.q h3 { margin: 0 0 8px; font-size: 13px; font-weight: 600; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chips button { height: 32px; padding: 0 14px; border: 1px solid var(--line); border-radius: 16px; background: var(--white); color: var(--text); }
+.chips button.on { background: var(--primary); border-color: var(--primary); color: #fff; font-weight: 600; }
+.q .field { display: flex; gap: 10px; }
+.q .field input { height: 32px; padding: 0 10px; border: 1px solid var(--line); border-radius: var(--radius); flex: 1; }
+.reco { margin-top: 6px; padding: 14px 16px; border: 1px solid var(--primary); background: var(--primary-weak); border-radius: var(--radius); display: flex; align-items: center; gap: 12px; }
+.reco p { margin: 0; line-height: 1.6; }
+.reco small { color: var(--text-2); }
+.start__foot { display: flex; align-items: center; gap: 8px; margin-top: 18px; }
+.link { border: 0; background: transparent; color: var(--primary); padding: 0; }
+
+body.view-start .work { display: none; }
+body.view-start .start { display: block; }
+body.view-start .titlebar .only-work { display: none; }
+</style>
+</head>
+<body>
+<div class="app">
+
+  <div class="mock-switch">
+    <b>구조안 목업</b>
+    <button data-view="start">1. 시작 질문</button>
+    <button data-view="work" class="on">2. 작업 화면</button>
+    <span class="spacer"></span>
+    <span>설명용 예시 숫자입니다</span>
+  </div>
+
+  <!-- 제목 줄: 견적 정보 · 저장 상태 · 주 버튼 하나 -->
+  <div class="titlebar">
+    <h1>견적 작성</h1>
+    <span class="meta only-work"><b>BSG</b> · JW 전자구매 구축 견적 (온프레미스)</span>
+    <span class="tag gray only-work">작성중</span>
+    <span class="tag only-work">1차</span>
+    <span class="seg only-work" role="tablist" aria-label="보기">
+      <button class="on" data-mode="edit">편집</button><button data-mode="split">나란히</button><button data-mode="doc">견적서</button>
+    </span>
+    <span class="spacer"></span>
+    <span class="saved only-work"><i></i>방금 저장됨</span>
+    <button class="btn icon only-work" title="복사 · 차수 추가 · 삭제">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg>
+    </button>
+    <button class="btn primary only-work">결재요청</button>
+  </div>
+
+  <!-- 1. 시작 질문 -->
+  <div class="start">
+    <div class="start__card">
+      <h2>어떤 견적을 만드시나요?</h2>
+      <p>답에 맞는 템플릿과 적용율을 채워서 작업 화면을 엽니다.</p>
+
+      <div class="q" style="border-top:0;padding-top:0">
+        <h3>수신처 <span class="req">*</span></h3>
+        <div class="field"><input value="BSG"><input placeholder="견적용도" value="JW 전자구매 구축 견적 (온프레미스)"></div>
+      </div>
+      <div class="q">
+        <h3>솔루션</h3>
+        <div class="chips"><button>경비관리</button><button class="on">전자구매</button><button>전자인장</button></div>
+      </div>
+      <div class="q">
+        <h3>구축 형태</h3>
+        <div class="chips"><button>퍼블릭 클라우드</button><button>프라이빗 클라우드</button><button class="on">온프레미스 (일시불)</button><button>온프레미스 (분납)</button></div>
+      </div>
+      <div class="q">
+        <h3>고객 기업 구분</h3>
+        <div class="chips"><button class="on">대기업</button><button>공공기관</button><button>금융</button><button>중견기업</button><button>중소기업</button><button>전략</button></div>
+      </div>
+      <div class="q">
+        <h3>투입 방식</h3>
+        <div class="chips"><button class="on">상주</button><button>비상주</button><button>부분상주</button></div>
+      </div>
+
+      <div class="reco">
+        <p><b>전자구매 온프레미스 표준</b> 템플릿을 추천합니다<br>
+        <small>솔루션 5종 · 투입인력 4직무 · 유지보수 / 솔루션 적용율 60% · 인건비 적용율 65%</small></p>
+        <span class="spacer"></span>
+        <button class="btn sm">다른 템플릿</button>
+      </div>
+
+      <div class="start__foot">
+        <button class="link">기존 견적 불러오기</button>
+        <span style="color:var(--line)">|</span>
+        <button class="link">빈 견적으로 시작</button>
+        <span class="spacer"></span>
+        <button class="btn primary" data-view="work">작업 화면 열기</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 2. 작업 화면 -->
+  <div class="work">
+    <div class="main">
+
+      <div class="basic">
+        <label>수신처 <span class="req">*</span><input value="BSG" style="width:150px"></label>
+        <label>고객 담당자<input placeholder="김OO 책임" style="width:120px"></label>
+        <label>견적용도<input value="JW 전자구매 구축 견적 (온프레미스)" style="width:270px"></label>
+        <label>기업구분<select><option>대기업</option><option>중견기업</option><option>중소기업</option></select></label>
+        <label>투입<select><option>상주</option><option>비상주</option></select></label>
+        <span class="spacer"></span>
+        <button class="btn sm">블록 추가</button>
+      </div>
+
+      <div class="addbar">
+        <div class="search">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
+          <input id="add-input" placeholder="품목 이름을 입력해 추가 (예: PKI, 이중화)" autocomplete="off">
+          <div class="suggest" id="suggest">
+            <div class="on"><b>PKI툴킷(간편인증)</b><small>응용소프트웨어 · 간편인증 툴킷</small><span class="price">15,000,000</span></div>
+            <div><b>이중화·품질서버</b><small>서버 구성 · 솔루션 공급가의 25%</small><span class="price">25%</span></div>
+            <div><b>회사추가(동일 시스템)</b><small>회사 추가 · 회사당 25%</small><span class="price">25%</span></div>
+            <div><b>Poa-AI Platform</b><small>AI 기능 · 대기업 1,500만</small><span class="price">20,000,000</span></div>
+          </div>
+        </div>
+        <button class="btn">목록에서 선택</button>
+        <button class="btn">엑셀 붙여넣기</button>
+      </div>
+
+      <!-- 블록 1 -->
+      <section class="block">
+        <div class="block__head">
+          <button class="caret"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="m6 9 6 6 6-6"/></svg></button>
+          <span class="block__no">1</span><span class="block__name">솔루션 견적</span>
+          <span class="block__rate">적용율 <input value="60"> %</span>
+          <span class="block__sum">소계<b>220,000,000</b></span>
+        </div>
+        <div class="block__body">
+          <table class="grid">
+            <colgroup><col style="width:34px"><col><col style="width:70px"><col style="width:130px"><col style="width:190px"><col style="width:140px"><col style="width:40px"></colgroup>
+            <thead><tr><th></th><th>품목</th><th class="num">수량</th><th class="num">기준단가</th><th class="num">제안단가</th><th class="num">금액</th><th></th></tr></thead>
+            <tbody>
+              <tr class="open">
+                <td><button class="rowtoggle"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="m9 6 6 6-6 6"/></svg></button></td>
+                <td class="name">Poa Sourcing™</td>
+                <td class="num"><input class="cell" value="1"></td>
+                <td class="num">100,000,000</td>
+                <td class="num tip"><span class="pct">60%</span> <input class="cell prop" value="60,000,000" style="width:118px">
+                  <div class="bubble">기준단가<b>100,000,000</b><br>대기업 · 상주 적용율<b>× 60%</b><hr>제안단가<b>60,000,000</b></div></td>
+                <td class="num"><b>60,000,000</b></td><td></td>
+              </tr>
+              <tr class="drawer"><td colspan="7"><dl><dt>세부 내용</dt><dd>구매요청 / 견적 / 입찰 / 단가 품의</dd><dt>단위</dt><dd>식</dd><dt>비고</dt><dd>—</dd><dt>견적서 표시</dt><dd>표시</dd></dl></td></tr>
+              <tr>
+                <td><button class="rowtoggle"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="m9 6 6 6-6 6"/></svg></button></td>
+                <td class="name">Poa Ordering™</td>
+                <td class="num"><input class="cell" value="1"></td>
+                <td class="num">100,000,000</td>
+                <td class="num tip"><span class="pct">60%</span> <input class="cell prop" value="60,000,000" style="width:118px">
+                  <div class="bubble">기준단가<b>100,000,000</b><br>대기업 · 상주 적용율<b>× 60%</b><hr>제안단가<b>60,000,000</b></div></td>
+                <td class="num"><b>60,000,000</b></td><td></td>
+              </tr>
+              <tr class="drawer"><td colspan="7"><dl><dt>세부 내용</dt><dd>발주 / 납품 / 검수</dd><dt>단위</dt><dd>식</dd></dl></td></tr>
+              <tr>
+                <td><button class="rowtoggle"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="m9 6 6 6-6 6"/></svg></button></td>
+                <td class="name">Poa Contract™</td>
+                <td class="num"><input class="cell" value="1"></td>
+                <td class="num">60,000,000</td>
+                <td class="num tip"><span class="pct">60%</span> <input class="cell prop" value="36,000,000" style="width:118px">
+                  <div class="bubble">기준단가<b>60,000,000</b><br>대기업 · 상주 적용율<b>× 60%</b><hr>제안단가<b>36,000,000</b></div></td>
+                <td class="num"><b>36,000,000</b></td><td></td>
+              </tr>
+              <tr class="drawer"><td colspan="7"><dl><dt>세부 내용</dt><dd>전자계약 (계약서식, 계약서 생성, 전자서명)</dd><dt>단위</dt><dd>식</dd></dl></td></tr>
+              <tr class="flag">
+                <td><button class="rowtoggle"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="m9 6 6 6-6 6"/></svg></button></td>
+                <td class="name">Poa EV™ <span class="tag warn">기준보다 낮음</span></td>
+                <td class="num"><input class="cell" value="1"></td>
+                <td class="num">60,000,000</td>
+                <td class="num tip"><span class="pct">50%</span> <input class="cell prop" value="30,000,000" style="width:118px">
+                  <div class="bubble">기준단가<b>60,000,000</b><br>직접 입력한 적용율<b>× 50%</b><hr>제안단가<b>30,000,000</b><br>기준 적용율 60% 이면<b>36,000,000</b></div></td>
+                <td class="num"><b>30,000,000</b></td><td></td>
+              </tr>
+              <tr class="drawer"><td colspan="7"><dl><dt>세부 내용</dt><dd>협력사평가</dd><dt>단위</dt><dd>식</dd></dl></td></tr>
+              <tr>
+                <td><button class="rowtoggle"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="m9 6 6 6-6 6"/></svg></button></td>
+                <td class="name">Poa-Supplier™</td>
+                <td class="num"><input class="cell" value="1"></td>
+                <td class="num">40,000,000</td>
+                <td class="num tip"><span class="pct">60%</span> <input class="cell prop" value="24,000,000" style="width:118px">
+                  <div class="bubble">기준단가<b>40,000,000</b><br>대기업 · 상주 적용율<b>× 60%</b><hr>제안단가<b>24,000,000</b></div></td>
+                <td class="num"><b>24,000,000</b></td><td></td>
+              </tr>
+              <tr class="drawer"><td colspan="7"><dl><dt>세부 내용</dt><dd>협력사 포털</dd><dt>단위</dt><dd>식</dd></dl></td></tr>
+              <tr>
+                <td><button class="rowtoggle"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="m9 6 6 6-6 6"/></svg></button></td>
+                <td class="name">PKI툴킷 <span class="tag gray">고정가</span></td>
+                <td class="num"><input class="cell" value="1"></td>
+                <td class="num">20,000,000</td>
+                <td class="num locked">10,000,000</td>
+                <td class="num"><b>10,000,000</b></td><td></td>
+              </tr>
+              <tr class="drawer"><td colspan="7"><dl><dt>세부 내용</dt><dd>전자서명 툴킷. WAS 이중화 시 2식</dd><dt>단위</dt><dd>식</dd></dl></td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- 블록 2: 품목 / 인력투입계획 탭 -->
+      <section class="block">
+        <div class="block__head">
+          <button class="caret"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="m6 9 6 6 6-6"/></svg></button>
+          <span class="block__no">2</span><span class="block__name">시스템 구축 견적</span>
+          <span class="tag gray">12 M/M · 4개월</span>
+          <span class="block__rate">적용율 <input value="65"> %</span>
+          <span class="block__sum">소계<b>161,200,000</b></span>
+        </div>
+        <div class="block__body">
+          <div class="subtabs"><button class="on" data-sub="labor-items">투입인력</button><button data-sub="labor-plan">인력투입계획</button></div>
+          <div id="labor-items">
+            <table class="grid">
+              <colgroup><col style="width:34px"><col><col style="width:70px"><col style="width:130px"><col style="width:190px"><col style="width:140px"><col style="width:40px"></colgroup>
+              <thead><tr><th></th><th>직무</th><th class="num">M/M</th><th class="num">기준단가</th><th class="num">제안단가</th><th class="num">금액</th><th></th></tr></thead>
+              <tbody>
+                <tr><td></td><td class="name">PM<small>솔루션 GAP 분석, 설계, 테스트</small></td><td class="num"><input class="cell" value="4"></td><td class="num">25,000,000</td><td class="num"><span class="pct">65%</span> <input class="cell prop" value="16,250,000" style="width:118px"></td><td class="num"><b>65,000,000</b></td><td></td></tr>
+                <tr><td></td><td class="name">응용소프트웨어 개발<small>솔루션 커스터마이징 (ERP 연동 포함)</small></td><td class="num"><input class="cell" value="6"></td><td class="num">19,000,000</td><td class="num"><span class="pct">65%</span> <input class="cell prop" value="12,350,000" style="width:118px"></td><td class="num"><b>74,100,000</b></td><td></td></tr>
+                <tr><td></td><td class="name">UI/UX 개발<small>화면 커스터마이징</small></td><td class="num"><input class="cell" value="2"></td><td class="num">17,000,000</td><td class="num"><span class="pct">65%</span> <input class="cell prop" value="11,050,000" style="width:118px"></td><td class="num"><b>22,100,000</b></td><td></td></tr>
+              </tbody>
+            </table>
+          </div>
+          <div id="labor-plan" style="display:none">
+            <table class="grid plan">
+              <thead><tr><th>직무</th><th>M+1</th><th>M+2</th><th>M+3</th><th>M+4</th><th>합계</th></tr></thead>
+              <tbody>
+                <tr><td class="name">PM</td><td><span class="mm">1</span></td><td><span class="mm">1</span></td><td><span class="mm">1</span></td><td><span class="mm">1</span></td><td><b>4</b></td></tr>
+                <tr><td class="name">응용소프트웨어 개발</td><td><span class="mm">1</span></td><td><span class="mm">2</span></td><td><span class="mm">2</span></td><td><span class="mm">1</span></td><td><b>6</b></td></tr>
+                <tr><td class="name">UI/UX 개발</td><td><span class="mm zero">0</span></td><td><span class="mm">1</span></td><td><span class="mm">1</span></td><td><span class="mm zero">0</span></td><td><b>2</b></td></tr>
+                <tr><td class="name" style="color:var(--text-2)">월 합계</td><td>2</td><td>4</td><td>4</td><td>2</td><td><b>12</b></td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- 블록 3 -->
+      <section class="block closed">
+        <div class="block__head">
+          <button class="caret"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="m6 9 6 6 6-6"/></svg></button>
+          <span class="block__no">3</span><span class="block__name">유지보수 (1년 무상하자 이후)</span><span class="tag">월정액</span>
+          <span class="block__rate">요율 <input value="15"> %/년</span>
+          <span class="block__sum">소계<b>9,750,000</b></span>
+        </div>
+        <div class="block__body">
+          <table class="grid">
+            <colgroup><col style="width:34px"><col><col style="width:70px"><col style="width:130px"><col style="width:190px"><col style="width:140px"><col style="width:40px"></colgroup>
+            <thead><tr><th></th><th>품목</th><th class="num">수량</th><th class="num">기준단가</th><th class="num">제안단가</th><th class="num">금액 (월)</th><th></th></tr></thead>
+            <tbody>
+              <tr><td></td><td class="name">솔루션유지보수 <span class="tag gray">자동 계산</span></td><td class="num">1</td><td class="num locked">2,750,000</td><td class="num locked">2,750,000</td><td class="num"><b>2,750,000</b></td><td></td></tr>
+              <tr><td></td><td class="name">운영유지보수<small>0.5 M/M × 20일 × M/D 70만</small></td><td class="num"><input class="cell" value="0.5"></td><td class="num">14,000,000</td><td class="num"><input class="cell prop" value="14,000,000" style="width:118px"></td><td class="num"><b>7,000,000</b></td><td></td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+    </div>
+
+    <!-- 견적서 영역: [견적서] 보기에서는 가운데 전체, [나란히] 보기에서는 편집 표 옆 절반 -->
+    <div class="docview">
+      <div class="docview__bar">
+        <b>견적서</b><span class="saved"><i></i>입력과 함께 갱신</span>
+        <span class="spacer"></span>
+        <span class="zoom"><button class="btn sm icon-sm" data-zoom="-1">−</button><span id="zoom-val">100%</span><button class="btn sm icon-sm" data-zoom="1">+</button></span>
+        <button class="btn sm" data-zoom="fit">폭 맞춤</button>
+        <button class="btn sm">PDF</button><button class="btn sm">Excel</button><button class="btn sm">새 창</button>
+      </div>
+      <div class="docview__scroll"><div class="sheet" id="sheet">
+        <div class="paper">
+          <h2>견 적 서</h2>
+          <div class="to"><div><b>BSG</b> 귀중<br>견적용도: JW 전자구매 구축 견적<br>견적일자: 2026-12-19</div><div style="text-align:right">세포아소프트(주)<br>유효기간: 견적일로부터 30일</div></div>
+          <div class="amount"><span>견적금액 (부가세 별도)</span><span>₩ 380,000,000</span></div>
+          <table>
+            <tr><th>품목</th><th>수량</th><th>단가</th><th>금액</th></tr>
+            <tr class="grp"><td colspan="4">1. 솔루션 견적</td></tr>
+            <tr><td>Poa Sourcing™</td><td class="r">1</td><td class="r">60,000,000</td><td class="r">60,000,000</td></tr>
+            <tr><td>Poa Ordering™</td><td class="r">1</td><td class="r">60,000,000</td><td class="r">60,000,000</td></tr>
+            <tr><td>Poa Contract™</td><td class="r">1</td><td class="r">36,000,000</td><td class="r">36,000,000</td></tr>
+            <tr><td>Poa EV™</td><td class="r">1</td><td class="r"><mark>30,000,000</mark></td><td class="r"><mark>30,000,000</mark></td></tr>
+            <tr><td>Poa-Supplier™</td><td class="r">1</td><td class="r">24,000,000</td><td class="r">24,000,000</td></tr>
+            <tr><td>PKI툴킷</td><td class="r">1</td><td class="r">10,000,000</td><td class="r">10,000,000</td></tr>
+            <tr class="grp"><td colspan="4">2. 시스템 구축 견적</td></tr>
+            <tr><td>PM</td><td class="r">4</td><td class="r">16,250,000</td><td class="r">65,000,000</td></tr>
+            <tr><td>응용소프트웨어 개발</td><td class="r">6</td><td class="r">12,350,000</td><td class="r">74,100,000</td></tr>
+            <tr><td>UI/UX 개발</td><td class="r">2</td><td class="r">11,050,000</td><td class="r">22,100,000</td></tr>
+            <tr class="grp"><td colspan="3">합계금액</td><td class="r">381,200,000</td></tr>
+            <tr><td colspan="3">특별할인</td><td class="r">- 1,200,000</td></tr>
+            <tr class="grp"><td colspan="3">견적금액</td><td class="r">380,000,000</td></tr>
+          </table>
+        </div>
+      </div></div>
+    </div>
+
+    <!-- 오른쪽 패널: 요약 · 점검 -->
+    <aside class="side">
+      <div class="side__tabs">
+        <button class="on" data-pane="sum">요약</button>
+        <button data-pane="chk">점검 <span class="badge">2</span></button>
+      </div>
+
+      <div class="pane on" id="pane-sum">
+        <div class="sum-row"><span>합계 (일시불)</span><b>381,200,000</b></div>
+        <div class="sum-box">
+          <h4>특별할인 (일시불)</h4>
+          <div class="line"><select><option>최종금액 지정</option><option>할인액</option><option>할인율 (%)</option></select><input value="380,000,000"></div>
+        </div>
+        <div class="sum-row"><span>특별할인</span><b>- 1,200,000</b></div>
+        <div class="sum-row total"><span>견적금액</span><b>380,000,000</b></div>
+        <div class="sum-row"><span>부가세 10%</span><b>38,000,000</b></div>
+        <div class="sum-row"><span>유지보수 (월, 2년차부터)</span><b>9,750,000</b></div>
+
+        <h3 class="sec">구성</h3>
+        <div class="bar"><i style="width:57.7%;background:#0747A6"></i><i style="width:42.3%;background:#4C9AFF"></i></div>
+        <div class="legend">
+          <span><i style="background:#0747A6"></i>솔루션 견적<b>220,000,000</b></span>
+          <span><i style="background:#4C9AFF"></i>시스템 구축 견적<b>161,200,000</b></span>
+        </div>
+
+        <h3 class="sec">기준단가 대비</h3>
+        <div class="sum-row"><span>기준단가 합계</span><b>628,000,000</b></div>
+        <div class="sum-row"><span>평균 적용율</span><b>60.7%</b></div>
+      </div>
+
+      <div class="pane" id="pane-chk">
+        <h3 class="sec" style="margin-top:0">결재 전에 확인할 것</h3>
+        <div class="check warn"><span class="dot"></span><p><b>Poa EV™ 적용율 50%</b><br><small>대기업 · 상주 기준 60%보다 낮습니다. 결재요청 때 사유를 적어야 합니다.</small></p><a>행으로 이동</a></div>
+        <div class="check warn"><span class="dot"></span><p><b>고객 담당자가 비어 있습니다</b><br><small>견적서 수신란에 담당자 없이 찍힙니다.</small></p><a>입력하기</a></div>
+
+        <h3 class="sec">자동 점검 통과</h3>
+        <div class="check"><span class="dot"></span><p>수량이 있는 모든 행에 제안단가가 있습니다</p></div>
+        <div class="check"><span class="dot"></span><p>인력투입계획 공수와 투입인력 M/M 가 같습니다 (12 M/M)</p></div>
+        <div class="check"><span class="dot"></span><p>견적조건 6문장이 견적서에 들어갑니다</p></div>
+        <div class="check"><span class="dot"></span><p>AI 검증 4항목 통과 <small>· 방금 실행</small></p></div>
+
+        <h3 class="sec">결재 진행</h3>
+        <div class="flow"><div class="done">작성</div><div>팀장</div><div>본부장</div><div>발행</div></div>
+      </div>
+    </aside>
+  </div>
+</div>
+
+<script>
+// 목업 동작 — 화면 전환 · 패널 탭 · 블록 접기 · 행 펼침 · 자동완성 보기
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+function setView(v) {
+  document.body.classList.toggle('view-start', v === 'start');
+  $$('.mock-switch [data-view]').forEach((b) => b.classList.toggle('on', b.dataset.view === v));
+}
+$$('[data-view]').forEach((b) => b.addEventListener('click', () => setView(b.dataset.view)));
+$$('.side__tabs button').forEach((b) => b.addEventListener('click', () => {
+  $$('.side__tabs button').forEach((x) => x.classList.toggle('on', x === b));
+  $$('.pane').forEach((p) => p.classList.toggle('on', p.id === 'pane-' + b.dataset.pane));
+}));
+$$('.caret').forEach((b) => b.addEventListener('click', () => b.closest('.block').classList.toggle('closed')));
+$$('.rowtoggle').forEach((b) => b.addEventListener('click', () => b.closest('tr').classList.toggle('open')));
+$$('.subtabs button').forEach((b) => b.addEventListener('click', () => {
+  $$('.subtabs button').forEach((x) => x.classList.toggle('on', x === b));
+  for (const id of ['labor-items', 'labor-plan']) document.getElementById(id).style.display = id === b.dataset.sub ? '' : 'none';
+}));
+$$('.chips').forEach((g) => g.addEventListener('click', (e) => {
+  if (e.target.tagName !== 'BUTTON') return;
+  $$('button', g).forEach((x) => x.classList.toggle('on', x === e.target));
+}));
+// 보기 전환 — 편집 / 나란히 / 견적서. 나란히 · 폭 맞춤은 용지를 영역 폭에 맞춰 줄인다
+const sheet = document.getElementById('sheet'), zoomVal = document.getElementById('zoom-val');
+let zoom = 1;
+function setZoom(z) {
+  zoom = Math.min(1.5, Math.max(0.5, z));
+  sheet.style.zoom = zoom;
+  zoomVal.textContent = Math.round(zoom * 100) + '%';
+}
+const fit = () => setZoom((document.querySelector('.docview__scroll').clientWidth - 40) / 794);
+function setMode(m) {
+  document.body.classList.remove('mode-edit', 'mode-split', 'mode-doc');
+  document.body.classList.add('mode-' + m);
+  $$('.seg button').forEach((b) => b.classList.toggle('on', b.dataset.mode === m));
+  if (m === 'split') fit(); else if (m === 'doc') setZoom(1);
+}
+$$('.seg button').forEach((b) => b.addEventListener('click', () => setMode(b.dataset.mode)));
+$$('[data-zoom]').forEach((b) => b.addEventListener('click', () => (b.dataset.zoom === 'fit' ? fit() : setZoom(zoom + 0.1 * Number(b.dataset.zoom)))));
+const add = document.getElementById('add-input'), sug = document.getElementById('suggest');
+add.addEventListener('focus', () => sug.classList.add('open'));
+add.addEventListener('blur', () => setTimeout(() => sug.classList.remove('open'), 150));
+</script>
+</body>
+</html>
