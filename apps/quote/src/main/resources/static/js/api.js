@@ -121,6 +121,15 @@ export const api = {
   createLaborYear: (body) => req('POST', '/api/labor-rates/years', body),
   updateLaborRate: (id, body) => req('PUT', `/api/labor-rates/${id}`, body),
   setActiveLaborYear: (id) => req('PATCH', `/api/labor-rates/years/${id}/active`),
+  // 시스템에 없는 견적서 파일 읽기(저장 안 함) — 견적 종류 · 금액 등 유지보수 견적의 참고 값을 돌려준다(2026-12-21)
+  extractQuoteFile: async (file) => {
+    const fd = new FormData();
+    fd.append('file', file);
+    const res = await fetch(`${BASE}/api/quotes/extract-file`, { method: 'POST', body: fd, credentials: 'same-origin' });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) { const e = new Error(data.message || `요청 실패 (${res.status})`); e.status = res.status; throw e; }
+    return data;
+  },
   // 단가표 PDF 읽기(저장 안 함) — 파일이라 JSON 이 아니라 FormData 로 보낸다
   parseLaborSheet: async (year, file) => {
     const fd = new FormData();

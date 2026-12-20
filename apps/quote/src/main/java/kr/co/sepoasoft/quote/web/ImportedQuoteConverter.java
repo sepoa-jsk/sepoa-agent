@@ -146,6 +146,98 @@ public class ImportedQuoteConverter {
         return r;
     }
 
+    // ── 시스템에 없는 견적서 파일 읽기(2026-12-21) ─────────────────────────────
+    // 유지보수 견적을 만들 때 원 견적이 시스템에 없고 파일(PDF)로만 있는 경우 — 파일에서 머리 항목과 금액을 뽑아 참고 값으로 돌려준다.
+    // 구축 견적서인지 전년도 유지보수 견적서인지도 가려낸다. 아무것도 저장하지 않는다.
+
+    /** 견적서 파일(PDF, 또는 PDF 가 든 zip) → 참고 값. 글자를 읽지 못하면 409, AI 가 못 읽으면 502 */
+    public Map<String, Object> extractFile(byte[] data, String fileName, String userEmail) throws Exception {
+        byte[] pdf = SealSyncController.firstPdf(data);
+        if (pdf == null) throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_FILE", "PDF 견적서(또는 PDF 가 든 zip)만 읽을 수 있습니다.");
+        String text = SealSyncController.pdfText(pdf, PAGES, MAX_CHARS);
+        if (text.isBlank()) throw new ApiException(HttpStatus.CONFLICT, "NO_TEXT", "견적서에서 글자를 읽지 못했습니다(스캔본이면 금액을 직접 넣어 주세요).");
+        JsonNode node = callEngine(Map.of(
+                "input", Map.of("text", text, "subject", "", "file_name", fileName == null ? "" : fileName),
+                "context", Map.of("app", "quote", "user", userEmail == null ? "" : userEmail)));
+        JsonNode out = node.path("output");
+        if (!out.path("parsed").asBoolean(false)) throw new ApiException(HttpStatus.BAD_GATEWAY, "AI_PARSE", "AI 가 견적서에서 항목을 읽지 못했습니다.");
+        Map<String, Object> r = reference(out);
+        r.put("fileName", fileName == null ? "" : fileName);
+        r.put("model", node.path("usage").path("model").asText(""));
+        return r;
+    }
+
+    /**
+     * AI 엔진 출력 → 유지보수 견적의 참고 값(순수 계산).
+     *
+     * <p>견적 종류 — 표로 먼저 가린다: 솔루션 · 셋업 · 라이선스 · 개발인건비 표가 하나라도 있으면 구축(BUILD), 유지보수 표만 있으면 유지보수(MAINT).
+     * 표로 가릴 수 없을 때만 AI 가 읽은 종류를 쓴다.
+     * <p>솔루션 공급가 — 솔루션 표의 줄 금액 합(없으면 그 표의 소계). 구축 견적 불러오기(화면)와 같은 기준이다.
+     * <p>연 유지보수 금액 — 견적서에 적힌 연 금액, 없으면 월 금액 × 12, 그것도 없으면 일시불 금액. 어느 것으로 정했는지 annualBasis 에 남긴다.
+     */
+    static Map<String, Object> reference(JsonNode out) {
+        Plan p = plan(out, 0, 0);
+        long supply = 0;
+        boolean build = false, maintOnly = !p.blocks.isEmpty();
+        List<Map<String, Object>> blocks = new ArrayList<>();
+        for (Block b : p.blocks) {
+            if ("SOLUTION".equals(b.code)) {
+                long rows = b.items.stream().mapToLong(Item::amount).sum();
+                supply += rows > 0 ? rows : b.subtotal;
+            }
+            if (!"MAINT".equals(b.code)) maintOnly = false;
+            if (java.util.Set.of("SOLUTION", "SETUP", "LICENSE", "LABOR").contains(b.code)) build = true;
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("code", b.code);
+            m.put("title", b.title);
+            m.put("subtotal", b.subtotal);
+            m.put("recurring", b.recurring);
+            m.put("items", b.items.size());
+            blocks.add(m);
+        }
+        String said = out.path("quote_kind").asText("");
+        String kind = build ? "BUILD" : maintOnly ? "MAINT" : "MAINT".equals(said) ? "MAINT" : "BUILD";
+
+        long docAnnual = Math.max(0, out.path("maint_annual_amount").asLong(0));
+        long annual = 0;
+        String basis = "";
+        if ("MAINT".equals(kind)) {
+            if (docAnnual > 0) { annual = docAnnual; basis = "DOC"; }
+            else if (p.monthly > 0) { annual = p.monthly * 12; basis = "MONTHLY_X12"; }
+            else if (p.onetime > 0) { annual = p.onetime; basis = "ONETIME"; }
+        }
+        // 유지보수 견적서의 표가 연 금액 표인 경우 — 표 소계가 월 금액 자리에 들어와 있다(유지보수 블록은 월 단위로 본다).
+        //   연 금액과 같은 숫자를 '월 금액'으로 보여 주면 틀리므로 월 금액을 비우고, 표의 '(월)' 표시도 뗀다
+        long monthly = p.monthly;
+        if ("DOC".equals(basis) && monthly == annual) {
+            monthly = 0;
+            for (Map<String, Object> m : blocks) m.put("recurring", false);
+        }
+        List<String> warnings = new ArrayList<>(p.warnings);
+        if ("BUILD".equals(kind) && supply == 0) warnings.add("솔루션 견적 금액을 읽지 못했습니다 — 솔루션 공급가를 직접 넣어 주세요");
+        if ("MAINT".equals(kind) && annual == 0) warnings.add("유지보수 금액을 읽지 못했습니다 — 전년도 금액을 직접 넣어 주세요");
+        if (!said.isEmpty() && !said.equals(kind)) warnings.add("견적 종류를 표 구성으로 판단했습니다(" + ("BUILD".equals(kind) ? "구축 견적" : "유지보수 견적") + ")");
+
+        Map<String, Object> r = new LinkedHashMap<>();
+        r.put("kind", kind);
+        r.put("customer", out.path("customer").asText("").trim());
+        r.put("quoteNo", out.path("quote_no").asText("").trim());
+        r.put("quoteDate", out.path("quote_date").asText("").trim());
+        r.put("purpose", out.path("purpose").asText("").trim());
+        r.put("solution", out.path("solution").asText("").trim());
+        r.put("deployment", out.path("deployment").asText("").trim());
+        r.put("onetime", p.onetime);
+        r.put("monthly", monthly);
+        r.put("solutionSupply", supply);
+        r.put("maintAnnual", annual);
+        r.put("annualBasis", basis);
+        r.put("maintFrom", out.path("maint_from").asText("").trim());
+        r.put("maintTo", out.path("maint_to").asText("").trim());
+        r.put("blocks", blocks);
+        r.put("warnings", warnings);
+        return r;
+    }
+
     private void write(long quoteId, Plan plan, String solution, String deployment, String memo, String customer) {
         // 견적 화면(단계 화면)은 줄 금액의 합 → 특별DC → 절사로 최종금액을 다시 셈한다. 원본의 최종금액이 그대로 나오도록
         //   절사는 끄고(round_unit 0), 줄 합과 최종금액이 다르면 그 차이를 특별DC '최종금액 지정'(TARGET)으로 적는다

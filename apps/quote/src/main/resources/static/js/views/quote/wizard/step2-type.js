@@ -4,6 +4,7 @@ import { store } from '../../../app.js';
 import { h, confirmModal } from '../../../ui.js';
 import { kindBadge, openTemplatePicker } from './template-picker.js';
 import { loadSaasCatalog, quoteService } from './step3-config.js';
+import { pickMaintFile } from './maint-file.js';
 
 const DEP_LABEL = {
   ONPREM_LUMP: '온프레미스 일시불', ONPREM_INSTALL: '온프레미스 분납',
@@ -166,7 +167,10 @@ export async function renderStep2(root, state, wiz) {
       onclick: pickTpl }, curTpl ? '템플릿 다시 불러오기' : '템플릿 불러오기'),
     h('button', { class: 'btn' + (state.type.manual ? ' btn-primary' : ''), disabled: !dep, title: '템플릿 없이 블록 · 품목 · 인력을 모두 직접 입력합니다',
       onclick: () => startManual(wiz.get(), wiz, sol) }, state.type.manual ? '직접 작성 중 — 다시 적용' : '직접 작성으로 시작'),
-    h('button', { class: 'btn', onclick: () => wiz.pickQuote() }, '견적서 불러오기')]));
+    h('button', { class: 'btn', onclick: () => wiz.pickQuote() }, '견적서 불러오기'),
+    // 유지보수 견적 — 원 견적이 시스템에 없고 파일로만 있을 때(2026-12-21 사용자 요청). 읽은 값은 기본정보의 '유지보수 기준'에 들어간다
+    ...(qt === 'MAINT' ? [h('button', { class: 'btn', disabled: !!wiz.readOnly,
+      title: '시스템에 없는 견적서(PDF)를 올리면 견적 종류 · 금액을 읽어 유지보수 기준에 채웁니다', onclick: () => pickMaintFile(wiz) }, '파일로 불러오기')] : [])]));
 
   root.appendChild(h('div', { class: 'card' },
     h('div', { class: 'card-h' },

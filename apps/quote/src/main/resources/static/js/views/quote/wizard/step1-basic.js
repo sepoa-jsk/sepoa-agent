@@ -7,6 +7,7 @@ import { api as http } from '../../../api.js';
 import { syncPurpose } from './step3-config.js';
 import { CHANNELS } from '../../customers.js';
 import { openQuotePicker } from './quote-picker.js';
+import { pickMaintFile } from './maint-file.js';
 
 // 기업구분 선택지 — 기업구분 마스터의 사용 중인 행(솔루션 · 구축형태마다 행이 있어 key 로 한 번만). 고른 솔루션에 있으면 그 솔루션 것만
 function companyOptions(solution) {
@@ -266,7 +267,9 @@ function maintCard(root, state, wiz, inp) {
   }
   cells.push(fld('유지보수 시작일', fromInp), fld('유지보수 종료일', inp('maint_to', { type: 'date' })));
   return h('div', { class: 'card', style: 'margin-bottom:14px' },
-    h('div', { class: 'card-h' }, h('h2', {}, '유지보수 기준')),
+    h('div', { class: 'card-h' }, h('h2', {}, '유지보수 기준'),
+      h('span', { class: 'page-sub', style: 'flex:1' }, '원 견적이 시스템에 없으면 견적서 파일(PDF)을 올려 금액을 읽어 올 수 있습니다'),
+      h('button', { class: 'btn', disabled: !!wiz.readOnly, onclick: () => pickMaintFile(wiz, rerender) }, '파일로 불러오기')),
     h('div', { class: 'card-b', style: 'display:grid;grid-template-columns:repeat(4,1fr);gap:0 14px' }, ...cells));
 }
 

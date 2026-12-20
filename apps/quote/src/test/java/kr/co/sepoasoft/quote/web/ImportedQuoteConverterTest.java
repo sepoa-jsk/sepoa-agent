@@ -65,4 +65,84 @@ class ImportedQuoteConverterTest {
         assertEquals("[견적용도] 구축 견적\n[인장 가져오기] 신청자 홍길동\n[구성 변환] 2026-12-21 · AI", twice);
         assertFalse(twice.contains("[변환 경고]"));
     }
+
+    // ── 시스템에 없는 견적서 파일의 참고 값(reference) ──────────────────────────
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void 구축_견적서는_솔루션_표의_금액을_공급가로_돌려준다() throws Exception {
+        java.util.Map<String, Object> r = ImportedQuoteConverter.reference(json("{'quote_kind':'BUILD','customer':'가나다','quote_no':'QT20250101_001',"
+                + "'quote_date':'2025-01-15','purpose':'전자인장 구축 견적','onetime_amount':80000000,'blocks':["
+                + "{'block_code':'SOLUTION','title':'솔루션 견적','subtotal':70000000,'items':["
+                + "{'name':'Poa Seal','qty':1,'proposed_price':50000000,'amount':50000000},"
+                + "{'name':'Poa Contract','qty':1,'proposed_price':20000000,'amount':20000000}]},"
+                + "{'block_code':'LABOR','title':'개발인건비','subtotal':36600000,'items':["
+                + "{'name':'PM','qty':2,'unit':'MM','proposed_price':18300000,'amount':36600000}]}]}"));
+        assertEquals("BUILD", r.get("kind"));
+        assertEquals(70_000_000L, r.get("solutionSupply"));
+        assertEquals(0L, r.get("maintAnnual"));          // 구축 견적에는 유지보수 금액을 만들지 않는다
+        assertEquals("QT20250101_001", r.get("quoteNo"));
+        assertEquals("2025-01-15", r.get("quoteDate"));
+        assertEquals(2, ((List<Object>) r.get("blocks")).size());
+    }
+
+    @Test
+    void 유지보수_표만_있으면_유지보수_견적으로_보고_월_금액에_12를_곱한다() throws Exception {
+        // AI 가 종류를 비워 보내도 표 구성으로 가린다
+        java.util.Map<String, Object> r = ImportedQuoteConverter.reference(json("{'quote_kind':'','monthly_amount':700000,"
+                + "'maint_from':'2025-03-01','maint_to':'2026-02-28','blocks':["
+                + "{'block_code':'MAINT','title':'유지보수','subtotal':700000,'items':["
+                + "{'name':'솔루션유지보수','qty':1,'proposed_price':700000,'amount':700000}]}]}"));
+        assertEquals("MAINT", r.get("kind"));
+        assertEquals(8_400_000L, r.get("maintAnnual"));
+        assertEquals("MONTHLY_X12", r.get("annualBasis"));
+        assertEquals(0L, r.get("solutionSupply"));
+        assertEquals("2026-02-28", r.get("maintTo"));
+    }
+
+    @Test
+    void 견적서에_연_유지보수_금액이_적혀_있으면_그_값을_쓴다() throws Exception {
+        java.util.Map<String, Object> r = ImportedQuoteConverter.reference(json("{'quote_kind':'MAINT','maint_annual_amount':9000000,'monthly_amount':700000,"
+                + "'blocks':[{'block_code':'MAINT','title':'유지보수','subtotal':700000,'items':["
+                + "{'name':'솔루션유지보수','qty':1,'proposed_price':700000,'amount':700000}]}]}"));
+        assertEquals(9_000_000L, r.get("maintAnnual"));
+        assertEquals("DOC", r.get("annualBasis"));
+        assertEquals(700_000L, r.get("monthly"));        // 월 금액이 따로 적혀 있으면 그대로 둔다
+    }
+
+    @Test
+    void 연_금액_표를_월_금액으로_보여_주지_않는다() throws Exception {
+        // 실측 '전자인장_유지보수.pdf' 모양 — 표 금액이 연 7,425,000 이고 AI 가 연 금액으로 읽었다
+        java.util.Map<String, Object> r = ImportedQuoteConverter.reference(json("{'quote_kind':'MAINT','maint_annual_amount':7425000,'blocks':["
+                + "{'block_code':'MAINT','title':'유상 유지보수 견적','subtotal':7425000,'items':["
+                + "{'name':'솔루션 유지보수','qty':1,'proposed_price':7425000,'amount':7425000}]}]}"));
+        assertEquals(7_425_000L, r.get("maintAnnual"));
+        assertEquals("DOC", r.get("annualBasis"));
+        assertEquals(0L, r.get("monthly"));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void 솔루션_표가_있으면_AI_가_유지보수라_해도_구축으로_본다() throws Exception {
+        // 구축 견적서에 솔루션유지보수 줄이 같이 있는 경우 — 표 구성이 우선이고, 판단을 바꿨다는 것을 알린다
+        java.util.Map<String, Object> r = ImportedQuoteConverter.reference(json("{'quote_kind':'MAINT','onetime_amount':50000000,'monthly_amount':500000,'blocks':["
+                + "{'block_code':'SOLUTION','title':'솔루션 견적','subtotal':50000000,'items':["
+                + "{'name':'Poa Seal','qty':1,'proposed_price':50000000,'amount':50000000}]},"
+                + "{'block_code':'MAINT','title':'유지보수','subtotal':500000,'items':["
+                + "{'name':'솔루션유지보수','qty':1,'proposed_price':500000,'amount':500000}]}]}"));
+        assertEquals("BUILD", r.get("kind"));
+        assertEquals(50_000_000L, r.get("solutionSupply"));
+        assertEquals(0L, r.get("maintAnnual"));
+        assertTrue(((List<String>) r.get("warnings")).stream().anyMatch(w -> w.contains("견적 종류를 표 구성으로 판단")));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void 금액을_읽지_못하면_지어내지_않고_알린다() throws Exception {
+        java.util.Map<String, Object> r = ImportedQuoteConverter.reference(json("{'quote_kind':'MAINT','blocks':[]}"));
+        assertEquals("MAINT", r.get("kind"));
+        assertEquals(0L, r.get("maintAnnual"));
+        assertEquals("", r.get("annualBasis"));
+        assertTrue(((List<String>) r.get("warnings")).stream().anyMatch(w -> w.contains("유지보수 금액을 읽지 못했습니다")));
+    }
 }
