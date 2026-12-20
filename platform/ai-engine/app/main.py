@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import json
 import logging
+import shutil
 import time
 import uuid
 from typing import Any
@@ -45,6 +46,15 @@ class EngineError(Exception):
         self.status, self.code, self.message = status, code, message
 
 
+def _llm_configured(settings: Settings) -> bool:
+    """health 표시용 — 지금 모드로 실제 호출이 가능한 설정인가. cli 모드는 API 키가 아니라 실행 파일 유무로 본다."""
+    if settings.llm_mode == "stub":
+        return True
+    if settings.llm_mode == "cli":
+        return shutil.which(settings.claude_cli) is not None
+    return bool(settings.anthropic_api_key)
+
+
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or get_settings()
     if not settings.ai_engine_token:
@@ -69,7 +79,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     def health():
         return {"status": "UP", "engine": "ai-engine", "version": VERSION,
                 "llm": {"mode": settings.llm_mode, "model": settings.ai_model,
-                        "configured": settings.llm_mode == "stub" or bool(settings.anthropic_api_key)},
+                        "configured": _llm_configured(settings)},
                 "tasks": {"ready": sum(t.status == "ready" for t in tasks.all_tasks()),
                           "planned": sum(t.status == "planned" for t in tasks.all_tasks())}}
 

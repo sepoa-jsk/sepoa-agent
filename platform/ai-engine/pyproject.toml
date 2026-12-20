@@ -16,3 +16,5 @@ dev = ["pytest>=8", "httpx>=0.27"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# `uv run pytest` 는 현재 폴더를 sys.path 에 넣지 않는다 — 없으면 `from app import ...` 수집 단계에서 실패한다.
+pythonpath = ["."]
