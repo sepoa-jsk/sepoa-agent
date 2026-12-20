@@ -108,6 +108,8 @@ export const api = {
   sealInfo: (id) => req('GET', `/api/quotes/${id}/seal/info`), // 인장시스템 날인요청 상세조회 → { no, status, name, subject, requester, use, applyType, medium, downloadable }
   sealSyncOwn: () => req('GET', '/api/seal-sync/own'), // 견적자동화에서 보낸 건의 날인신청번호 → { numbers }
   sealSyncFill: (quoteId) => req('POST', `/api/seal-sync/fill/${quoteId}`), // 가져온 견적의 견적서(PDF)를 AI 가 읽어 금액 · 솔루션 등을 채운다
+  sealSyncConvert: (quoteId, force) => req('POST', `/api/seal-sync/convert/${quoteId}${force ? '?force=true' : ''}`), // 가져온 견적을 현재 구조(블록 · 품목)로 → { action, blocks, items, warnings }
+  sealOriginalUrl: (id) => `${BASE}/api/quotes/${id}/seal/original`, // 보관한 원본 견적서(PDF, inline) — 미리보기
   sealSync: (numbers, customers) => req('POST', '/api/seal-sync', { numbers, customers }), // 인장시스템 가져오기(한 번에 10건) → { results }
   sealDownloadUrl: (id) => `${BASE}/api/quotes/${id}/seal/download`, // 날인 완료 문서(pdf · zip)
   excelUrl: (id) => `${BASE}/api/quotes/${id}/excel`,

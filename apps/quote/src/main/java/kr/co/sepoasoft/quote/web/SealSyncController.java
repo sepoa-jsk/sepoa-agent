@@ -22,6 +22,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -32,6 +33,7 @@ import kr.co.sepoasoft.quote.web.advice.ApiException;
 import kr.co.sepoasoft.quote.web.auth.Access;
 import kr.co.sepoasoft.quote.web.auth.Access.Level;
 import kr.co.sepoasoft.quote.web.auth.AccessInterceptor;
+import kr.co.sepoasoft.quote.web.auth.AuthSettings;
 import kr.co.sepoasoft.quote.web.auth.SessionUser;
 
 /**
@@ -63,13 +65,17 @@ public class SealSyncController {
     private final String base; // …/SepoaAPI/ExternalReqSeal
     private final String engineUrl;
     private final String engineToken;
+    private final ImportedQuoteConverter converter;
+    private final AuthSettings auth;
 
-    public SealSyncController(JdbcTemplate jdbc, ObjectMapper json,
+    public SealSyncController(JdbcTemplate jdbc, ObjectMapper json, ImportedQuoteConverter converter, AuthSettings auth,
             @Value("${SEAL_API_URL:https://sepoa-seal-sp.sepoa.co.kr/SepoaAPI/ExternalReqSeal/doCreate}") String url,
             @Value("${AI_ENGINE_URL:http://127.0.0.1:8100}") String engineUrl,
             @Value("${AI_ENGINE_TOKEN:}") String engineToken) {
         this.engineUrl = engineUrl;
         this.engineToken = engineToken;
+        this.converter = converter;
+        this.auth = auth;
         this.jdbc = jdbc;
         this.json = json;
         this.base = url.replaceFirst("/doCreate$", "");
@@ -82,9 +88,37 @@ public class SealSyncController {
         return Map.of("numbers", nos);
     }
 
+    // ── 일괄 프로그램도 부르는 경로 — 관리자 로그인 또는 X-API-Key(tools/migrate/convert-imported.js) ──────────
+    //   운영 데이터는 건수가 많아 화면에서 한 건씩 누르지 않고 별도 프로그램이 돌린다(2026-12-20 사용자 요청).
+    //   프로그램에는 로그인 세션이 없어 타시스템 연계와 같은 키로 받는다. 키가 없는 로그인 사용자는 관리자여야 한다.
+    private void adminOrKey(HttpServletRequest req) {
+        if (auth.matchesApiKey(req.getHeader("X-API-Key"))) return;
+        SessionUser user = AccessInterceptor.currentUser(req);
+        if (user == null || !user.isAdmin()) throw new ApiException(HttpStatus.FORBIDDEN, "FORBIDDEN", "관리자 권한이 필요합니다.");
+    }
+
+    /** 가져온 견적 전체와 변환 상태 → {targets:[{id, quote_no, customer_name, seal_no, files, blocks, …}]} */
+    @GetMapping("/targets")
+    @Access(Level.KEY_OR_LOGIN)
+    public Map<String, Object> targets(HttpServletRequest req) {
+        adminOrKey(req);
+        return Map.of("targets", converter.targets());
+    }
+
+    /** 가져온 견적 한 건을 현재 구조(블록 · 품목)로 옮긴다. 이미 옮긴 건은 force=true 일 때만 다시 한다 */
+    @PostMapping("/convert/{quoteId}")
+    @Access(Level.KEY_OR_LOGIN)
+    public Map<String, Object> convert(@PathVariable long quoteId, @RequestParam(defaultValue = "false") boolean force, HttpServletRequest req) throws Exception {
+        adminOrKey(req);
+        SessionUser user = AccessInterceptor.currentUser(req);
+        return converter.convert(quoteId, force, user == null ? "batch" : user.email());
+    }
+
     /** {numbers:[SM…], customers:{SM…: 사용처}} → {results:[{no, action, message, quoteId, quoteNo, status, statusName, file}]} */
     @PostMapping
+    @Access(Level.KEY_OR_LOGIN)
     public Map<String, Object> sync(@RequestBody(required = false) Map<String, Object> body, HttpServletRequest req) {
+        adminOrKey(req);
         Set<String> nos = new LinkedHashSet<>();
         Object raw = body == null ? null : body.get("numbers");
         if (raw instanceof List<?> list) for (Object o : list) addNo(nos, o);
@@ -195,21 +229,36 @@ public class SealSyncController {
 
     /** 견적서 글자 — PDF 면 앞 3쪽, zip 이면 안의 첫 PDF. 읽지 못하면 빈 문자열 */
     static String pdfText(byte[] data) {
+        return pdfText(data, 3, 12_000);
+    }
+
+    /** 보관한 날인 완료본에서 PDF 하나 — PDF 면 그대로, zip 이면 안의 첫 PDF. 없으면 null (글자 읽기 · 원본 미리보기가 같이 쓴다) */
+    static byte[] firstPdf(byte[] data) {
+        if (data == null || data.length < 5) return null;
+        if (data[0] != 'P' || data[1] != 'K') return data[0] == '%' && data[1] == 'P' && data[2] == 'D' && data[3] == 'F' ? data : null;
+        try (java.util.zip.ZipInputStream zin = new java.util.zip.ZipInputStream(new java.io.ByteArrayInputStream(data), java.nio.charset.Charset.forName("MS949"))) {
+            for (java.util.zip.ZipEntry e = zin.getNextEntry(); e != null; e = zin.getNextEntry()) {
+                if (!e.isDirectory() && e.getName().toLowerCase().endsWith(".pdf")) return zin.readAllBytes();
+            }
+        } catch (Exception e) {
+            log.warn("seal sync zip not read: {}", e.toString());
+        }
+        return null;
+    }
+
+    /** 견적서 글자 — 앞 {@code pages} 쪽, {@code maxChars} 자까지 */
+    static String pdfText(byte[] data, int pages, int maxChars) {
         if (data == null || data.length < 5) return "";
         try {
             if (data[0] == 'P' && data[1] == 'K') {
-                try (java.util.zip.ZipInputStream zin = new java.util.zip.ZipInputStream(new java.io.ByteArrayInputStream(data), java.nio.charset.Charset.forName("MS949"))) {
-                    for (java.util.zip.ZipEntry e = zin.getNextEntry(); e != null; e = zin.getNextEntry()) {
-                        if (!e.isDirectory() && e.getName().toLowerCase().endsWith(".pdf")) return pdfText(zin.readAllBytes());
-                    }
-                }
-                return "";
+                byte[] pdf = firstPdf(data);
+                return pdf == null ? "" : pdfText(pdf, pages, maxChars);
             }
             try (org.apache.pdfbox.pdmodel.PDDocument doc = org.apache.pdfbox.Loader.loadPDF(data)) {
                 org.apache.pdfbox.text.PDFTextStripper st = new org.apache.pdfbox.text.PDFTextStripper();
-                st.setEndPage(3);
+                st.setEndPage(pages);
                 String t = st.getText(doc).trim();
-                return t.length() > 12_000 ? t.substring(0, 12_000) : t;
+                return t.length() > maxChars ? t.substring(0, maxChars) : t;
             }
         } catch (Exception e) {
             log.warn("seal sync pdf text failed: {}", e.toString());

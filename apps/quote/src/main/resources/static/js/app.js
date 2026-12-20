@@ -86,11 +86,15 @@ const routes = [
 //   (현재 editor.js 는 deployment !== 'ONPREM' 이면 본문도 저장버튼도 렌더하지 않아
 //    실제로는 도달 전에 막히지만, 그 방어에 기대지 않고 여기서 명시적으로 막는다)
 //   블록형은 위저드 수정 모드(renderWizard(el, { quote }))로 연다.
+const isImported = (quote) => String(quote.quote_no || '').startsWith('IM');
+
 async function openEdit(el, id) {
   let quote = null;
   try { ({ quote } = await api.getQuote(id)); }
   catch (err) { toast(err.message, 'err'); location.hash = '#/quotes'; return; }
   if (!quote) { toast('견적을 찾을 수 없습니다.', 'err'); location.hash = '#/quotes'; return; }
+  // 가져온 견적(IM…)은 날인이 끝난 원본을 옮긴 것이라 고치지 않는다 — 상세로 돌려보낸다
+  if (isImported(quote)) { toast('인장시스템에서 가져온 견적은 수정할 수 없습니다.', 'err'); location.hash = `#/quotes/${id}`; return; }
   if ((quote.blocks || []).length) return renderWizard(el, { quote });
   return renderEditor(el, { mode: 'edit', id });
 }
@@ -102,6 +106,8 @@ async function openDetail(el, id) {
   try { ({ quote } = await api.getQuote(id)); }
   catch (err) { toast(err.message, 'err'); location.hash = '#/quotes'; return; }
   if (!quote) { toast('견적을 찾을 수 없습니다.', 'err'); location.hash = '#/quotes'; return; }
+  // 가져온 견적(IM…)도 구성을 옮긴 뒤에는 같은 단계 화면으로 연다(2026-12-20 사용자 요청 — 구조를 같게).
+  //   단계 화면이 원본 견적서 미리보기 · 변환 경고를 아래에 붙인다. 구성을 옮기기 전(블록 없음)에는 예전 상세 화면
   if ((quote.blocks || []).length) return renderWizard(el, { quote, readOnly: true });
   return renderDetail(el, id);
 }

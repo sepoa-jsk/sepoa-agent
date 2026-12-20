@@ -386,6 +386,7 @@ public class QuoteHtml {
         List<Map<String, Object>> src = maps(b.get("items"));
         String bundleTitle = null;
         boolean bundleCount = false;
+        boolean bundleOrder = false; // 수량 칸에 발주 건수가 같이 들어간다(S2P) — 머리글은 단위 없이 '수량'
         for (int i = 0; !isLabor && i < src.size() && i < rows.size(); i++) {
             String fullNote = str(src.get(i).get("note"));
             String note = fullNote.split("\\|")[0]; // '|ALT:…' — 안 쓴 요금 기준(사용자 · 카드)은 견적서에 싣지 않는다
@@ -416,6 +417,7 @@ public class QuoteHtml {
                 bundleCount = count;
                 first.put("bundleQty", (bq > 0 ? bandCeiling(masters, str(src.get(i).get("item_code")), parts[1], bq) : qtyText((double) svc.get("qty"), (String) svc.get("unit"), false))
                         + orderText(masters, str(src.get(i).get("item_code")), fullNote));
+                bundleOrder = str(first.get("bundleQty")).contains("발주");
                 double svcAmt = (double) svc.get("amount");
                 double sb = (num(svc.get("base")) > 0 ? num(svc.get("base")) : svcAmt) + modBase;
                 double sp = (num(svc.get("proposed")) > 0 ? num(svc.get("proposed")) : svcAmt) + modProposed;
@@ -474,7 +476,8 @@ public class QuoteHtml {
             body.append("<td class=\"c\">").append(esc(r.get("name"))).append("</td><td class=\"spec\">").append(esc(r.get("spec"))).append("</td>");
             if (r.containsKey("bundleSpan")) {
                 String rs = " rowspan=\"" + r.get("bundleSpan") + "\"";
-                body.append("<td class=\"c\"").append(rs).append(">").append(esc(r.get("bundleQty"))).append("</td>")
+                // 발주 건수는 둘째 줄로 — 좁은 칸에서 '발 / 주' 로 끊기지 않게 줄마다 한 줄로 둔다(2026-12-20)
+                body.append("<td class=\"c\" style=\"white-space:pre\"").append(rs).append(">").append(esc(str(r.get("bundleQty")).replace(" · 발주 ", "\n발주 "))).append("</td>")
                         .append("<td class=\"r\"").append(rs).append(">").append(r.get("bundleBase")).append("</td>")
                         .append("<td class=\"r\"").append(rs).append(">").append(r.get("bundleProposed")).append("</td>")
                         .append("<td class=\"r\"").append(rs).append(">").append(r.get("bundleAmount")).append("</td></tr>");
@@ -517,7 +520,7 @@ public class QuoteHtml {
 
         String col2 = isLabor ? "역할" : recurring && !pub && !eacc ? "시스템" : "모듈";
         String col3 = isLabor ? (eacc ? "세부역할" : "세부내역") : "세부기능";
-        String col4 = isLabor ? (eacc ? "공수" : "공수(MM)") : pub && bundleTitle != null ? (bundleCount ? "수량(건)" : "수량(명)") : "수량";
+        String col4 = isLabor ? (eacc ? "공수" : "공수(MM)") : pub && bundleTitle != null && !bundleOrder ? (bundleCount ? "수량(건)" : "수량(명)") : "수량";
         String head = pub && recurring && !isLabor ? "서비스 비용"
                 : setupRound >= 0 ? "도입비용"
                 : bundleTitle != null ? "서비스 비용 <span style=\"color:#E53935\">(" + esc(bundleTitle) + ")</span>" : esc(title);
@@ -934,7 +937,8 @@ public class QuoteHtml {
             .cover-logo { margin:22mm 2mm 4mm auto; text-align:right; font-size:11px; font-weight:700; }
             .cover-logo img { height:38px; display:block; margin-bottom:4px; }
             /* 견적서 틀 */
-            .frame { border:1.5px solid #000; padding:5mm 4mm 4mm; }
+            /* 내용이 짧아도 테두리는 A4 한 장을 채운다(2026-12-20 사용자 요청 — 아래가 비어 보였다). 인쇄 영역 277mm 보다 조금 작게 잡아 빈 쪽이 생기지 않게 */
+            .frame { border:1.5px solid #000; padding:5mm 4mm 4mm; min-height:272mm; }
             .top { display:flex; align-items:flex-end; gap:6px; }
             .top img { height:28px; }
             .top .addr { flex:1; text-align:right; font-size:10px; border-bottom:1.5px solid #5B9B2A; padding-bottom:3px; margin-bottom:6px; }
@@ -974,5 +978,11 @@ public class QuoteHtml {
             .formula td { padding:1px 4px; }
             table.calc { margin-top:5mm; }
             .gubun.g { background:#ADD505; font-weight:700; }
+            /* 화면 미리보기 — 창 폭에 늘어나지 않고 A4 폭(210mm) 종이 모양으로 가운데에 둔다. 인쇄 · PDF 에는 적용되지 않는다(2026-12-20) */
+            @media screen {
+              html { background:#E9ECF1; }
+              body { width:210mm; margin:12px auto; padding:10mm 9mm; background:#fff; box-shadow:0 1px 6px rgba(0,0,0,.18); }
+              .page-break { height:10mm; }
+            }
             """;
 }

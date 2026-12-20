@@ -136,3 +136,23 @@ INSERT INTO `t` (`a`) VALUES ('세미콜론; 포함');
 | `verify.js` 엔진 require | `./quote/lib/quote-engine` | `../../quote/src/domain/pricing/engine` (작업 4 재조정) |
 | `initdb.js` 스키마 경로 | `__dirname + quote/sql/001_schema.sql` | `__dirname + ../../quote/db/migrations/001_...` |
 | `forceseed.js` 시드 경로 | `'./quote/sql/011_...'` (cwd 상대) | `path.join(__dirname, '../../quote/db/migrations/008_...')` + `path` import 추가 |
+
+---
+
+## tools/migrate — 일괄 이관 (주의)
+
+| 스크립트 | 용도 | 위험도 |
+|---|---|---|
+| `convert-imported.js` | 인장시스템에서 가져온 견적(IM…)을 현재 구조(블록 · 품목)로 일괄 변환. `--numbers 대장.csv` 를 주면 가져오기부터 한다 | **주의** |
+
+- DB 에 직접 붙지 않고 견적앱(Java) API 를 부른다 — 견적앱과 AI 엔진이 떠 있어야 한다. 변환 로직은 `ImportedQuoteConverter` 한 벌이며 화면의 '구성 변환' 과 같다.
+- 인증은 `.env` 의 `API_KEY`(X-API-Key). 견적앱이 같은 값으로 떠 있어야 한다. 비어 있으면 실행을 거부한다.
+- 먼저 `--dry-run` 으로 대상을 보고, `--limit` 로 몇 건 돌려 화면에서 원본 견적서와 대조한 뒤 전체를 돌린다.
+- 중간에 끊어도 된다. 변환을 마친 건은 건너뛰므로 다시 실행하면 이어진다. 결과는 `tools/migrate/reports/*.jsonl`(커밋하지 않는다).
+- 금액은 AI 가 원본 견적서에서 읽은 값이다. 결과 파일에서 `warnings` 가 있는 건은 반드시 원본과 대조한다.
+
+```bash
+node tools/migrate/convert-imported.js --dry-run
+node tools/migrate/convert-imported.js --limit 20
+node --test tools/migrate/convert-imported.test.js
+```

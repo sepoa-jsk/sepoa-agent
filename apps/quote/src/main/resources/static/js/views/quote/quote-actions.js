@@ -171,7 +171,12 @@ export async function sealPreview(quote, opts = {}) {
   //   실투입공수가 견적공수와 같거나 넘으면 사유가 필수다(보고내역에 들어간다).
   const KINDS = [['IN', '내부 인력', 8000000], ['OUT', '외주 인력', 6000000], ['PT', '파트너사', 10000000]];
   const labor = (q.blocks || []).filter((b) => b.block_code === 'LABOR').flatMap((b) => b.labor || []);
-  const totalMm = labor.reduce((a, r) => a + (Number(r.mm) || 0), 0);
+  // 견적공수 = 개발인건비(LABOR) 공수 + 공수 단위(M/M)로 견적한 품목의 수량.
+  //   퍼블릭 클라우드는 개발인건비 블록이 없고 커스터마이징 · 내부시스템 연계를 셋업비용에 M/M 품목으로 넣는다 —
+  //   이 공수를 빼면 견적공수가 0 이 되어 실투입이 늘 '초과' 로 나온다(2026-12-20 오류 수정)
+  const mmItems = (q.blocks || []).filter((b) => b.block_code !== 'LABOR').flatMap((b) => b.items || [])
+    .filter((it) => /^M\s*\/?\s*M$/i.test(String(it.unit || '').trim()));
+  const totalMm = Math.round((labor.reduce((a, r) => a + (Number(r.mm) || 0), 0) + mmItems.reduce((a, it) => a + (Number(it.qty) || 0), 0)) * 10000) / 10000;
   const blockSum = (code) => (q.blocks || []).filter((b) => b.block_code === code).reduce((a, b) => a + (Number(b.subtotal) || 0), 0);
   // 원가 산정 행(2026-12-14 사용자 요청 — 인력 유형이 정해져 있지 않다): 행마다 인력 유형을 고르고 원가단가 · 실투입공수를 넣는다.
   //   처음에는 유형을 고르지 않은 한 줄(공수 = 견적공수). 유형을 고르면 그 유형의 기준 원가단가가 들어간다

@@ -768,11 +768,27 @@ export async function renderPricing(root) {
     if (saasPart === 'conds') { body.appendChild(condsCard()); return; }
     body.appendChild(serviceCard());
     if (!saas.pick) return;
-    const box = h('div', { style: 'display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;margin-top:16px;align-items:start' }); // 인원 · 건수 50%씩
-    // 발주 건수 구간은 전자구매이거나 이미 구간이 있을 때만 보인다
-    for (const [k, label, unit] of RANGE_KINDS) {
-      if (k === 'ORDER' && state.solution !== 'PROCURE' && !saas.pick.lists.ORDER.length) continue;
-      box.appendChild(rangeCard(saas.pick, k, label, unit));
+    // 구간표는 화면 폭에 맞춰 나란히 놓는다(넓으면 3칸). 구간이 든 표를 앞에 둔다 — P2P 는 발주 건수 구간이 맨 앞에,
+    //   S2P 는 인원 · 건수 옆에 발주 건수(P2P 금액)가 같이 보인다(2026-12-20 사용자 요청: 가격 탭에서 P2P 가 안 보였다)
+    const box = h('div', { style: 'display:grid;grid-template-columns:repeat(auto-fit,minmax(460px,1fr));gap:16px;margin-top:16px;align-items:start' });
+    const filled = (k) => (saas.pick.lists[k] || []).length > 0;
+    // 발주 건수 구간은 구간이 있는 서비스(P2P · S2P)에만 보인다. 구간이 하나도 없는 새 서비스는 넣을 수 있게 보인다(전자구매)
+    //   (2026-12-20 사용자 요청: S2C 의 빈 발주 건수 구간표는 필요 없다)
+    const blank = !filled('USER') && !filled('COUNT') && !filled('ORDER');
+    // 발주 건수 구간만 있는 서비스(P2P)는 빈 인원 · 건수 구간표를 보이지 않는다(2026-12-20 사용자 요청: P2P 는 건수만)
+    const orderOnly = filled('ORDER') && !filled('USER') && !filled('COUNT');
+    const kinds = RANGE_KINDS.filter(([k]) => (k === 'ORDER' ? filled('ORDER') || (blank && state.solution === 'PROCURE') : !orderOnly));
+    const mixed = filled('ORDER') && (filled('USER') || filled('COUNT')); // S2P — 다른 기준 금액에 발주 건수 금액을 더한다
+    for (const [k, label, unit] of [...kinds.filter(([k]) => filled(k)), ...kinds.filter(([k]) => !filled(k))]) {
+      box.appendChild(rangeCard(saas.pick, k, k === 'ORDER' && mixed ? '발주 건수 구간(P2P 금액 — 더한다)' : label, unit));
+    }
+    // S2C 를 보는 동안에는 그 옆(예전 빈 발주 건수 자리)에 Sourcing 의 사용자 수 구간표를 같이 둔다 — 같은 표라 여기서 고쳐도 Sourcing 에 반영된다
+    if (/_S2C$/.test(saas.pick.form.code || '')) {
+      const sourcing = saas.services.find((x) => /_SOURCING$/.test(x.form.code || ''));
+      if (sourcing) box.appendChild(rangeCard(sourcing, 'USER', '사용자 수 구간', '인'));
+      // P2P 의 발주 건수 구간표도 같이 둔다 — 같은 표라 여기서 고쳐도 P2P 에 반영된다
+      const p2p = saas.services.find((x) => /_P2P$/.test(x.form.code || ''));
+      if (p2p && p2p.lists.ORDER.length) box.appendChild(rangeCard(p2p, 'ORDER', '발주 건수 구간', '건'));
     }
     body.appendChild(box);
   }
@@ -977,7 +993,7 @@ export async function renderPricing(root) {
       return h('td', { class: 'ss-cell--input' }, ta);
     };
     const tbody = h('tbody');
-    if (!saas.modules.length) tbody.appendChild(h('tr', {}, h('td', { colspan: 7 + svcs.length, class: 'ss-cell--empty' }, '모듈이 없습니다. 행추가로 넣으세요 (예: Easy Sourcing™).')));
+    if (!saas.modules.length) tbody.appendChild(h('tr', {}, h('td', { colspan: 7 + svcs.length, class: 'ss-cell--empty' }, '모듈이 없습니다. 행추가로 넣으세요 (예: Poa Sourcing™).')));
     for (const m of saas.modules) {
       const priced = m.mode === 'PRICED';
       const tiered = m.mode === 'TIERED';

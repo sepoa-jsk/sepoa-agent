@@ -350,6 +350,24 @@ public class SealController {
         return out;
     }
 
+    // 원본 견적서 미리보기(2026-12-20 사용자 요청) — 보관한 날인 완료본(sq_quote_files.kind = SEALED)을 브라우저가 바로 그리게 준다.
+    //   내려받기(/download)와 달리 inline 이고, zip 으로 보관된 건은 안의 첫 PDF 를 꺼내 준다. 인장시스템에는 묻지 않는다.
+    @GetMapping("/original")
+    public ResponseEntity<byte[]> original(@PathVariable long id) {
+        List<Map<String, Object>> kept = jdbc.queryForList(
+                "SELECT file_name, data FROM sq_quote_files WHERE quote_id = ? AND kind = 'SEALED' ORDER BY id DESC LIMIT 1", id);
+        if (kept.isEmpty()) throw new ApiException(HttpStatus.NOT_FOUND, "NO_ORIGINAL", "보관된 원본 견적서가 없습니다.");
+        byte[] pdf = SealSyncController.firstPdf((byte[]) kept.get(0).get("data"));
+        if (pdf == null) throw new ApiException(HttpStatus.NOT_FOUND, "NO_ORIGINAL_PDF", "보관된 파일에 PDF 가 없어 미리보기를 할 수 없습니다. 날인문서 내려받기로 확인하세요.");
+        String name = String.valueOf(kept.get(0).get("file_name")).replaceFirst("(?i)\\.zip$", ".pdf");
+        return ResponseEntity.ok()
+                .header("Content-Type", "application/pdf")
+                .header("Cache-Control", "private, max-age=300")
+                .header("Content-Disposition", "inline; filename=\"original.pdf\"; filename*=UTF-8''"
+                        + java.net.URLEncoder.encode(name, StandardCharsets.UTF_8).replace("+", "%20"))
+                .body(pdf);
+    }
+
     // 날인 완료 문서 내려받기(doDownload, 명세 ver1.4 '파일다운로드', 2026-12-02 사용자 요청).
     //   성공은 파일 그대로(1개 pdf · 2개 이상 zip), 실패는 JSON {flag:false, message}
     @GetMapping("/download")

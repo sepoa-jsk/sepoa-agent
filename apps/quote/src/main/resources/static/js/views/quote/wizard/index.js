@@ -16,7 +16,8 @@
 //      상세 ↔ 수정을 오갈 때 보던 단계를 이어서 연다(sessionStorage).
 import { api as http } from '../../../api.js';
 import { copyQuote, reviseQuote, viewQuote, deleteQuote, downloadQuote, mailQuote } from '../quote-actions.js';
-import { h, toast, clear, confirmModal } from '../../../ui.js';
+import { h, toast, clear, confirmModal, loading } from '../../../ui.js';
+import { store } from '../../../app.js';
 import { setPage } from '../../../layout/gnb.js';
 import { renderStep1, uploadPendingFiles } from './step1-basic.js';
 import { renderStep2, validateStep2, resetTemplateCache } from './step2-type.js';
@@ -156,6 +157,20 @@ function fromQuote(q, tpl, tplConds) {
     st.conds_on = true;
   }
   st.quoteId = q.id; st.quoteNo = q.quote_no;
+  // 가져온 견적(IM… — 인장시스템 날인 완료본) — 원본에서 읽은 구성. 줄 금액을 다시 셈하지 않고(step3 recalcBlocks) 읽기만 한다
+  st.imported = String(q.quote_no || '').startsWith('IM');
+  // 가져온 견적의 개발인건비(LABOR) 블록은 줄이 품목으로 저장돼 있다 — 구성 화면은 이 블록을 인력 표로 그리므로 인력 줄로 바꿔 보인다.
+  //   원본의 단위가 MM 이 아니면(M/D · 일 등) 역할 이름 뒤에 단위를 붙인다
+  if (st.imported) {
+    for (const b of st.blocks) {
+      if (b.block_code !== 'LABOR' || b.labor.length) continue;
+      b.labor = b.items.map((it) => ({ role_code: null, role_name: it.name, role_label: it.name + (it.unit && !/^M\/?M$/i.test(it.unit) ? ` (단위 ${it.unit})` : ''),
+        grade: '', task: it.spec || '', mm: Number(it.qty) || 0, base_price: it.base_price, proposed_price: it.proposed_price, amount: it.amount, month_alloc: {} }));
+      b.items = [];
+    }
+  }
+  st.importNote = { done: (String(q.memo || '').match(/^\[구성 변환\]\s*(.+)$/m) || [])[1] || '',
+    warnings: ((String(q.memo || '').match(/^\[변환 경고\]\s*(.+)$/m) || [])[1] || '').split(' / ').filter(Boolean) };
   st.revision = q.revision || 1; st.revisionReason = q.revision_reason || ''; // 차수(V11) · 차수 추가 사유(V13) — 읽기만
   st.status = q.status || 'DRAFT';
   st.pay_plan = q.pay_plan && typeof q.pay_plan === 'object' ? q.pay_plan : null;
@@ -384,6 +399,17 @@ export async function renderWizard(root, opts = {}) {
   function paintTitle() {
     const head = readOnly ? '견적 상세' : editMode ? '견적 수정' : '견적 작성';
     const path = `견적관리 / ${head}${state.quoteNo ? ' ' + state.quoteNo : ''} / ${state.step}. ${STEPS[state.step - 1].label}`;
+    if (readOnly && state.imported) {
+      // 가져온 견적 — 날인이 끝난 원본을 옮긴 것이라 고치지 않는다. 견적서는 우리 양식으로 다시 그리지 않고 원본을 연다
+      const q = { id: state.quoteId, quote_no: state.quoteNo };
+      setPage({ title: head, path, actions: [
+        ...((store.user || {}).role === 'ADMIN' ? [{ label: '구성 다시 변환', onClick: reconvert }] : []),
+        { label: '삭제', kind: 'delete', onClick: () => deleteQuote(q) },
+        { label: '원본 견적서', kind: 'secondary', gap: true, onClick: () => { const el = document.getElementById('wiz-original'); if (el) el.scrollIntoView({ block: 'start' }); } },
+        { label: '목록', gap: true, onClick: () => { location.hash = '#/quotes'; } },
+      ] });
+      return;
+    }
     if (readOnly) {
       const q = { id: state.quoteId, quote_no: state.quoteNo };
       // 상세와 수정은 같은 자리 순서(2026-11-03 사용자 요청) — 업무 | 문서 보기(연한 파랑) | 나가기(목록 ↔ 취소)
@@ -504,12 +530,60 @@ export async function renderWizard(root, opts = {}) {
     if (moved) setTimeout(mark, 200);
   }
 
+  // 가져온 견적 — 원본 견적서의 표를 다시 읽어 구성을 새로 쓴다(관리자). 한 건에 수십 초 걸린다
+  let converting = false;
+  async function reconvert() {
+    if (converting) return;
+    const ok = await confirmModal({ title: '구성 다시 변환', message: '지금의 견적 구성을 지우고 원본 견적서에서 다시 읽습니다. 계속할까요?', okLabel: '다시 변환', danger: true });
+    if (!ok) return;
+    converting = true;
+    toast('원본 견적서를 다시 읽는 중입니다. 수십 초 걸립니다.', 'ok');
+    try {
+      const r = await http.sealSyncConvert(state.quoteId, true);
+      toast(r.message || '변환했습니다.', (r.warnings || []).length ? 'err' : 'ok');
+      const { quote } = await http.getQuote(state.quoteId);
+      sessionStorage.setItem(OPEN_STEP_KEY, String(state.step));
+      await renderWizard(clear(root), { quote, readOnly: true });
+    } catch (err) { toast(err.message, 'err'); } finally { converting = false; }
+  }
+
+  // 가져온 견적 — 단계 화면 아래에 변환 표시 · 확인할 점 · 원본 견적서(보관한 날인 완료본 PDF)를 붙인다.
+  // 원본은 한 번만 받아 단계를 옮겨도 다시 받지 않는다
+  let originalUrl = null;
+  function importedCard() {
+    const note = state.importNote || { done: '', warnings: [] };
+    const box = h('div', {});
+    const show = (url) => box.replaceChildren(
+      h('iframe', { src: url, title: '원본 견적서', style: 'width:100%;height:1100px;border:1px solid var(--ss-line, #E2E8F0);border-radius:3px;background:#fff' }),
+      h('div', { style: 'margin-top:6px;font-size:12px' }, h('a', { href: url, target: '_blank', rel: 'noopener' }, '새 창에서 열기')));
+    if (originalUrl) show(originalUrl);
+    else {
+      box.appendChild(loading('원본 견적서를 불러오는 중...'));
+      fetch(http.sealOriginalUrl(state.quoteId), { credentials: 'same-origin' }).then(async (res) => {
+        if (!res.ok) {
+          const data = await res.json().catch(() => ({}));
+          throw new Error(data.message || `원본 견적서를 불러오지 못했습니다 (${res.status})`);
+        }
+        originalUrl = URL.createObjectURL(await res.blob());
+        if (box.isConnected) show(originalUrl);
+      }).catch((err) => { if (box.isConnected) box.replaceChildren(h('div', { class: 'empty' }, err.message)); });
+    }
+    return h('div', { class: 'card', id: 'wiz-original', style: 'margin-top:16px' },
+      h('div', { class: 'card-h' }, h('h2', {}, '원본 견적서'),
+        h('span', { class: 'page-sub' }, '인장시스템에서 가져온 견적 — 구성은 AI 가 원본에서 읽은 값입니다. 원본과 견주어 확인하세요')),
+      h('div', { style: 'padding:12px 16px 16px;font-size:13px;line-height:1.8' },
+        note.done ? h('div', { style: 'color:#64748B' }, `구성 변환: ${note.done}`) : null,
+        ...note.warnings.map((w) => h('div', { style: 'color:var(--danger)' }, '확인 필요 — ' + w)),
+        h('div', { style: 'margin-top:8px' }, box)));
+  }
+
   function paint() {
     clear(root);
     root.appendChild(stepsBar());
     if (state.step >= 3) root.appendChild(basicBar());
     const body = h('div', {});
     root.appendChild(body);
+    if (readOnly && state.imported) root.appendChild(importedCard());
     root.appendChild(h('div', { class: 'page-sub', id: 'wizard-saved', style: 'margin-top:10px;text-align:right' },
       savedText()));
     topExtra = null; // 단계를 옮기면 그 단계 화면이 다시 얹는다

@@ -165,10 +165,11 @@ export function recalcBlocks(state) {
     // 여기서 합산하면 화면 미리보기만 서버 PDF 보다 커진다.
     const isLabor = b.block_code === 'LABOR';
     // 구간 행(band — SaaS 인원 · 건수)도 같다: 단가(구간 월 금액) × 수량
-    for (const it of b.items || []) { it.amount = Math.round(num(it.proposed_price) * num(it.qty)); sub += it.amount; }
+    // 가져온 견적(IM…)은 원본 견적서에 적힌 줄 금액을 그대로 둔다 — 단가 × 수량이 원본과 몇 원 다를 수 있다(2026-12-20)
+    for (const it of b.items || []) { it.amount = state.imported ? num(it.amount) : Math.round(num(it.proposed_price) * num(it.qty)); sub += it.amount; }
     for (const l of b.labor || []) {
       if (isLabor) {
-        l.amount = Math.round(num(l.proposed_price) * num(l.mm));
+        l.amount = state.imported ? num(l.amount) : Math.round(num(l.proposed_price) * num(l.mm));
         sub += l.amount;
       }
       // 월별 배분 Σ 검증은 블록 종류와 무관하게 돈다(부록 데이터도 합이 맞아야 한다).
@@ -790,7 +791,8 @@ export async function renderStep3(root, state, wiz) {
     wiz.patch({});
   }
   groupRows = Object.entries(policyItems).flatMap(([label, rows]) => rows.map((x) => ({ label, sub: x.sub })));
-  const catalog = st0.type.deployment === 'SAAS' ? await loadSaasCatalog(solution0) : null; // 구성 질문(SaaS)
+  // 가져온 견적(IM…)은 구성 질문을 띄우지 않는다 — 원본에서 읽은 구성이라 질문의 답이 없다(2026-12-20)
+  const catalog = st0.type.deployment === 'SAAS' && !st0.imported ? await loadSaasCatalog(solution0) : null; // 구성 질문(SaaS)
   // SaaS 모듈 — 서비스 이용료 행 아래 체크 목록(2026-11-04 사용자 요청)
   const modules = catalog ? catalog.items.filter(isModuleItem) : [];
   const moduleMeta = modules.length ? await loadModuleMeta(solution0) : {};
@@ -962,6 +964,7 @@ export async function renderStep3(root, state, wiz) {
   // 발행 전 확인 — 보내기 전에 볼 것을 모아 보인다(읽기만, 막지는 않는다). 개선안 v2 4번(2026-11-02 사용자 승인)
   //   수신처 · 견적용도 빈칸 / 금액 없는 행 / 견적조건 문장 없음 / 인력투입계획 공수 / 가장 큰 할인율(참고)
   function paintChecks(s, c) {
+    if (s.imported) { checkBox.replaceChildren(); return; } // 가져온 견적 — 발행하지 않는다. 확인할 점은 아래 원본 견적서 칸에 있다
     const short = (list) => list.slice(0, 4).join(' · ') + (list.length > 4 ? ` 외 ${list.length - 4}` : '');
     const rows = (s.blocks || []).filter((b) => b.block_code !== 'LABOR').flatMap((b) => b.items || []);
     const items = [];
@@ -1241,7 +1244,10 @@ export async function renderStep3(root, state, wiz) {
     const bandUnit = h('span', { style: 'font-size:12px;color:var(--ss-ink-3);width:14px' }, r.band ? BAND_KINDS[r.band][1] : '');
     applyBand(false); // 처음 그릴 때는 구간 안내만 — 이미 고친 제안단가를 덮지 않는다
     markReq();
-    const bandCell = h('td', { class: 'ss-cell--input' }, h('div', { style: 'display:flex;gap:4px;align-items:center' }, bandSel, bandIn, bandUnit));
+    // 전자구매는 이 칸에서 넣지 않는다 — 위 구성 질문의 소싱 · 발주에서 넣은 기준을 글자로만 보인다(2026-12-20 사용자 요청)
+    const bandCell = solution0 === 'PROCURE'
+      ? h('td', { style: 'text-align:center;font-size:12px;color:var(--ss-ink-3)' }, String(bandLine(hasOrderAdd(variants) ? r : { ...r, band_order: null }) || '').replace(/^\(|\s*기준\)$/g, ''))
+      : h('td', { class: 'ss-cell--input' }, h('div', { style: 'display:flex;gap:4px;align-items:center' }, bandSel, bandIn, bandUnit));
     let unitTd = txt('unit', '', 'center');
     trEl = h('tr', { class: isZero() ? 'qz-zero' : null }, sel, category(), moduleTd, td(spec), bandCell, numIn('qty'), unitTd,
       base, proposed, amtCell, trashTd(del));
@@ -1618,6 +1624,7 @@ export async function renderStep3(root, state, wiz) {
     // req — 필수 답(서비스 · 요금 기준). 라벨 뒤 빨간 *
     const field = (label, req, ...ctrl) => h('div', { class: 'qz-q__item' }, h('label', {}, label, req ? h('span', { class: 'req-mark' }, '*') : null), ...ctrl);
     const need = (el, miss) => { el.classList.toggle('is-req-empty', !!miss); return el; };
+    const cls = (el, name) => { el.classList.add(name); return el; };
     const dis = (el, on) => { if (on || wiz.readOnly) el.disabled = true; return el; };
 
     // 서비스
@@ -1706,6 +1713,15 @@ export async function renderStep3(root, state, wiz) {
         bandRow.band_order = t === '' ? null : num(t);
         applyBandQ(bandRow.band || kinds[0], bandRow.band_qty);
       } }), !bandRow) : null;
+    // 전자구매 P2P — 발주 건수 구간만 있는 서비스. 숫자가 곧 요금 기준이다
+    const procure = solution0 === 'PROCURE';
+    const orderOnly = procure && kinds.length === 1 && kinds[0] === 'ORDER';
+    const p2pIn = orderOnly ? dis(numInput(bandRow ? bandRow.band_qty ?? '' : '', () => {}, { class: 'ss-input', style: 'text-align:right;flex:1;min-width:0', 'aria-label': '발주 건수',
+      onchange: (e) => applyBandQ('ORDER', String(e.target.value).replace(/,/g, '')) }), !bandRow) : null;
+    // 발주의 기준 — 지금은 건수(발주 월 건수 구간)뿐이다. 가격정책에 발주 인원 구간이 생기면 여기에 더한다(2026-12-20 사용자 요청: 선택 칸은 미리 둔다)
+    const ORDER_BASES = [['ORDER', '건수']];
+    const orderKindSel = () => dis(h('select', { class: 'ss-select', style: 'width:90px;flex:none', 'aria-label': '발주 기준' },
+      ...ORDER_BASES.map(([k, l]) => h('option', { value: k, selected: true }, l))), !bandRow);
     const appliedTag = (k) => h('span', { style: 'align-self:center;font-size:12px;color:var(--ss-primary);font-weight:600;width:28px' },
       bandRow && bandRow.band === k && bandRow.band_qty != null ? '적용' : '');
     const unitTag = (k) => h('span', { style: 'align-self:center;font-size:13px;width:14px' }, BAND_KINDS[k][1]);
@@ -1813,21 +1829,33 @@ export async function renderStep3(root, state, wiz) {
         h('span', { class: 'ss-detailbar__note' }, '답하면 아래 품목이 바뀝니다. 표에서 직접 고친 값은 그대로 둡니다.')),
       h('div', { class: 'qz-q' },
         field('서비스', true, need(svcSel, !svcCode)),
-        dual
+        // 전자구매는 요금 기준을 여기서 '소싱' · '발주' 로 나눠 넣는다(2026-12-20 사용자 요청 — 아래 서비스 이용료 행의 입력 칸은 없앴다).
+        //   소싱 — 인원 / 건수를 고르고 숫자(S2C · Sourcing · S2P). 발주 — 발주 월 건수(P2P · S2P. S2P 는 소싱 금액에 더한다)
+        ...(procure ? [
+          kinds.some((k) => k !== 'ORDER') ? field('소싱', true, h('div', { class: 'qz-q__row' }, need(kindSel, !bandRow || !bandRow.band),
+            need(qtyIn, bandRow && bandRow.band && (bandRow.band_qty == null || bandRow.band_qty === '')), qtyUnit)) : null,
+          orderAdd ? field('발주', true, h('div', { class: 'qz-q__row' }, orderKindSel(),
+            need(orderIn, !bandRow || bandRow.band_order == null || bandRow.band_order === ''), unitTag('ORDER'))) : null,
+          orderOnly ? field('발주', true, h('div', { class: 'qz-q__row' }, orderKindSel(),
+            need(p2pIn, !bandRow || bandRow.band_qty == null || bandRow.band_qty === ''), unitTag('ORDER'))) : null,
+        ] : []),
+        procure ? null : dual
           ? field('요금 기준', true, h('div', { class: 'qz-q__row' },
-            h('span', { style: 'align-self:center;font-size:13px' }, '사용자'), need(userIn, !bandRow || bandRow.band_qty == null), unitTag('USER'), appliedTag('USER'),
-            h('span', { style: 'align-self:center;font-size:13px;margin-left:8px' }, '카드'), need(cardIn, !bandRow || bandRow.band_qty == null), unitTag('COUNT'), appliedTag('COUNT')))
+            // 건수 칸 이름 — 경비정산은 카드 건수, 전자구매는 견적/입찰 월 건수(2026-12-20). 좁은 화면에서 글자가 세로로 꺾이지 않게 한 줄로
+            h('span', { style: 'align-self:center;font-size:13px;white-space:nowrap' }, '사용자'), need(userIn, !bandRow || bandRow.band_qty == null), unitTag('USER'), appliedTag('USER'),
+            h('span', { style: 'align-self:center;font-size:13px;margin-left:8px;white-space:nowrap' }, solution0 === 'PROCURE' ? '견적/입찰' : '카드'), need(cardIn, !bandRow || bandRow.band_qty == null), unitTag('COUNT'), appliedTag('COUNT')))
           : field('요금 기준', true, h('div', { class: 'qz-q__row' }, need(kindSel, !bandRow || !bandRow.band),
             need(qtyIn, bandRow && bandRow.band && (bandRow.band_qty == null || bandRow.band_qty === '')), qtyUnit)),
-        orderAdd ? field('발주 건수', true, h('div', { class: 'qz-q__row' },
+        orderAdd && !procure ? field('발주 건수', true, h('div', { class: 'qz-q__row' },
           need(orderIn, !bandRow || bandRow.band_order == null || bandRow.band_order === ''), unitTag('ORDER'),
           h('span', { class: 'ss-detailbar__note', style: 'align-self:center;margin-left:8px' }, 'S2P = S2C 금액 + P2P(발주 월 건수) 금액'))) : null,
         // 부가 항목 — 체크하면 행을 넣고, 풀면 뺀다(2026-11-02 사용자 요청: 드롭다운보다 체크박스가 편하다)
-        field('부가 항목', false, h('div', { class: 'qz-checks' },
-          h('label', {}, infraSel, infraLabel), h('label', {}, biaSel, 'Poa-BiA'), h('label', {}, custSel, '커스터마이징'))),
-        field('내부 연계', false, sections.length
+        // 체크 칸 두 묶음은 둘째 줄에 반씩 놓는다(2026-12-20 디자인 개선)
+        cls(field('부가 항목', false, h('div', { class: 'qz-checks' },
+          h('label', {}, infraSel, infraLabel), h('label', {}, biaSel, 'Poa-BiA'), h('label', {}, custSel, '커스터마이징'))), 'qz-q__item--checks-a'),
+        cls(field('내부 연계', false, sections.length
           ? h('div', { class: 'qz-checks' }, ...checks.map(([cb, sec]) => h('label', {}, cb, sec.title.replace(/\(.*\)$/, ''))))
-          : h('span', { class: 'ss-detailbar__note' }, '연계 항목이 없습니다'))));
+          : h('span', { class: 'ss-detailbar__note' }, '연계 항목이 없습니다')), 'qz-q__item--checks-b')));
   }
 
   // 품목 블록은 표 하나에 묶음 행으로(머리 칸은 한 번만). 개발인건비(LABOR)는 칸이 달라 그 자리에 따로 표를 둔다

@@ -1,6 +1,6 @@
 import { api } from '../api.js';
 import { store } from '../app.js';
-import { h, won, fmtDate, toast, loading, clear } from '../ui.js';
+import { h, won, fmtDate, toast, loading, clear, confirmModal } from '../ui.js';
 import { copyQuote, viewQuote, deleteQuote, downloadSealDoc } from './quote/quote-actions.js';
 
 // 구 견적(섹션형) 상세 — 블록형 견적의 상세는 견적 작성 화면을 읽기 전용으로 연다(wizard/index.js readOnly).
@@ -10,6 +10,8 @@ import { copyQuote, viewQuote, deleteQuote, downloadSealDoc } from './quote/quot
 // 복사는 같은 내용으로 새 견적(새 번호 · 작성중 · 견적일 오늘)을 만들고 바로 수정 화면을 연다.
 // 견적서 보기는 PDF 와 같은 렌더러로 그린 견적서를 띄우고, 인쇄로 PDF 를 저장할 수 있다.
 // 구 섹션형 견적(블록 없음)은 수정만 예전 화면으로 가고, 복사 · 견적서 보기는 막는다.
+// 가져온 견적(IM… — 인장시스템 날인 완료본, 2026-12-20)도 이 화면이다. 원본 견적서를 아래에 미리보기로 띄우고,
+//   '구성 변환' 으로 원본의 표를 블록 · 품목으로 옮긴다(AI 가 읽은 값 — 미리보기와 견주어 확인한다). 수정 · 복사 · 견적서 보기는 막는다.
 
 const STATUS_FLOW = [['DRAFT', '작성중'], ['SENT', '발송'], ['WON', '수주'], ['LOST', '실주']];
 const TYPE_LABEL = { BUILD: '구축·서비스', MAINT: '유지보수', ADDDEV: '추가개발' };
@@ -27,6 +29,8 @@ export async function renderDetail(root, id) {
   }
   clear(root);
   const isBlock = (quote.blocks || []).length > 0;
+  const isImported = String(quote.quote_no || '').startsWith('IM');
+  const isAdmin = (store.user || {}).role === 'ADMIN';
 
   // 메모에 접어 둔 값 — [견적용도] … 형식
   const memoStr = String(quote.memo || '');
@@ -38,9 +42,12 @@ export async function renderDetail(root, id) {
   const sealBtn = btn('날인문서', () => downloadSealDoc(quote, sealBtn), { style: 'display:none' });
   root.appendChild(h('div', { class: 'ss-formhead' }, h('div', { class: 'ss-actions' },
     btn('목록', () => { location.hash = '#/quotes'; }),
-    btn('수정', () => { location.hash = `#/quotes/${id}/edit`; }),
-    btn('복사', onCopy, isBlock ? {} : { disabled: true, title: '구 견적(섹션형)은 복사할 수 없습니다' }),
-    btn('견적서 보기', onView, isBlock ? {} : { disabled: true, title: '구 견적(섹션형)은 지원하지 않습니다' }),
+    btn('수정', () => { location.hash = `#/quotes/${id}/edit`; }, isImported ? { disabled: true, title: '가져온 견적은 수정할 수 없습니다' } : {}),
+    btn('복사', onCopy, isImported ? { disabled: true, title: '가져온 견적은 복사할 수 없습니다' }
+      : isBlock ? {} : { disabled: true, title: '구 견적(섹션형)은 복사할 수 없습니다' }),
+    btn('견적서 보기', onView, isImported ? { disabled: true, title: '아래 원본 견적서 미리보기를 보세요' }
+      : isBlock ? {} : { disabled: true, title: '구 견적(섹션형)은 지원하지 않습니다' }),
+    isImported && isAdmin ? btn(isBlock ? '구성 다시 변환' : '구성 변환', onConvert, { title: '원본 견적서의 표를 AI 가 읽어 블록 · 품목으로 옮깁니다' }) : null,
     sealBtn,
     h('button', { class: 'ss-btn ss-btn--delete', onclick: onDelete }, '삭제'))));
 
@@ -69,7 +76,7 @@ export async function renderDetail(root, id) {
     field('특별 DC', ro(tag('특별DC'))),
     field('견적용도', ro(tag('견적용도')), 'ss-field--full')));
 
-  if (isBlock) {
+  if (isBlock || isImported) {
     form.appendChild(section('견적 유형',
       field('유형', ro(TYPE_LABEL[quote.quote_type] || quote.quote_type)),
       field('구축형태', ro(DEP_LABEL[quote.deployment] || quote.deployment)),
@@ -93,6 +100,12 @@ export async function renderDetail(root, id) {
         field('월 특별 DC', ro(monSub - mon ? '-' + won(monSub - mon) : '0', true)),
         field('월 사용료', ro(won(mon), true)),
       ] : [])));
+  } else if (isImported) {
+    // 변환 전 가져온 견적 — 머리의 금액만 있다(인장 동기화의 '채우기' 가 원본에서 읽어 넣은 값)
+    form.appendChild(section('금액 (원, 부가세 별도)',
+      field('최종견적금액', ro(won(quote.onetime_total), true)),
+      field('부가세 (10%)', ro(won(quote.vat_amount), true)),
+      field('월 사용료', ro(won(quote.monthly_total), true))));
   } else {
     form.appendChild(section('금액 (원)',
       field('공급가액', ro(won(quote.supply_amount), true)),
@@ -118,6 +131,17 @@ export async function renderDetail(root, id) {
     sealBtn.disabled = !s.downloadable;
     sealBtn.title = s.downloadable ? '' : '날인이 완료된 문서만 받을 수 있습니다';
   }).catch(() => { /* 칸 없이 */ });
+
+  // 가져온 견적 — 변환 표시(메모의 [구성 변환] · [변환 경고] 줄). 경고는 원본과 대조할 점이다
+  if (isImported) {
+    const warns = tag('변환 경고').split(' / ').filter(Boolean);
+    form.appendChild(h('fieldset', { class: 'ss-section' }, h('legend', {}, '가져온 견적'),
+      h('div', { style: 'padding-top:8px;font-size:13px;line-height:1.8;color:var(--ss-ink-2)' },
+        h('div', {}, isBlock ? `구성 변환: ${tag('구성 변환') || '변환함'}`
+          : '인장시스템의 날인 완료 견적서만 있는 견적입니다. 견적 구성은 아직 옮기지 않았습니다.'),
+        ...warns.map((w) => h('div', { style: 'color:var(--ss-danger, #DE350B)' }, '확인 필요 — ' + w)),
+        isBlock ? h('div', { style: 'color:var(--ss-ink-3)' }, '견적 구성은 AI 가 원본 견적서에서 읽은 값입니다. 아래 원본 미리보기와 견주어 확인하세요.') : null)));
+  }
 
   const conds = (Array.isArray(quote.conditions) ? quote.conditions : []).map((c) => (typeof c === 'string' ? c : c.text)).filter(Boolean);
   form.appendChild(h('fieldset', { class: 'ss-section' }, h('legend', {}, '견적조건'),
@@ -158,7 +182,7 @@ export async function renderDetail(root, id) {
       h('td', { class: 'ss-cell--left' }, r.gubun),
       h('td', { class: 'ss-cell--left' }, r.name || ''),
       h('td', { class: 'ss-cell--left', title: r.spec || '' }, r.spec || ''),
-      h('td', { style: 'text-align:right' }, `${num(r.qty)}${r.unit === 'MM' ? ' MM' : ''}`),
+      h('td', { style: 'text-align:right' }, `${num(r.qty)}${r.unit === 'MM' ? ' MM' : isImported && r.unit ? ' ' + r.unit : ''}`),
       h('td', { style: 'text-align:right' }, r.base != null && num(r.base) > 0 ? won(r.base) : ''),
       h('td', { style: 'text-align:right' }, won(r.price)),
       h('td', { class: 'ss-cell--amount' }, num(r.qty) === 0 ? '-' : won(r.amount)))));
@@ -176,6 +200,49 @@ export async function renderDetail(root, id) {
       h('colgroup', {}, ...widths.map((w) => h('col', { style: `width:${w}px` }))),
       h('thead', {}, h('tr', {}, ...['블록', '구분', '품목 · 역할', '세부내역', '수량', '기준단가 (원)', '제안단가 (원)', '금액 (원)'].map((t) => h('th', {}, t)))),
       tbody)));
+
+  // ── 원본 견적서 미리보기 — 가져온 견적만. 보관한 날인 완료본(PDF)을 그대로 띄운다 ──
+  if (isImported) {
+    const box = h('div', { style: 'margin-bottom:24px' });
+    root.appendChild(h('div', { class: 'ss-detailbar' },
+      h('span', { style: 'font-size:15px;font-weight:500;color:var(--ss-ink-2)' }, '원본 견적서'),
+      h('div', { class: 'ss-detailbar__spacer' })));
+    root.appendChild(box);
+    box.appendChild(loading('원본 견적서를 불러오는 중...'));
+    fetch(api.sealOriginalUrl(id), { credentials: 'same-origin' }).then(async (res) => {
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data.message || `원본 견적서를 불러오지 못했습니다 (${res.status})`);
+      }
+      const url = URL.createObjectURL(await res.blob());
+      if (!box.isConnected) { URL.revokeObjectURL(url); return; }
+      box.replaceChildren(
+        h('iframe', { src: url, title: '원본 견적서', style: 'width:100%;height:1100px;border:1px solid var(--ss-line, #E2E8F0);border-radius:3px;background:#fff' }),
+        h('div', { style: 'margin-top:6px;font-size:12px' },
+          h('a', { href: url, target: '_blank', rel: 'noopener' }, '새 창에서 열기')));
+    }).catch((err) => {
+      if (box.isConnected) box.replaceChildren(h('div', { class: 'empty' }, err.message));
+    });
+  }
+
+  // 구성 변환 — 원본 견적서의 표를 블록 · 품목으로. 한 건에 수십 초 걸린다(AI 가 읽는다)
+  async function onConvert(e) {
+    const b = e.currentTarget;
+    if (isBlock) {
+      const ok = await confirmModal({ title: '구성 다시 변환', message: '지금의 견적 구성을 지우고 원본 견적서에서 다시 읽습니다. 계속할까요?', okLabel: '다시 변환', danger: true });
+      if (!ok) return;
+    }
+    const old = b.textContent;
+    b.disabled = true; b.textContent = '변환 중…';
+    try {
+      const r = await api.sealSyncConvert(id, isBlock);
+      toast(r.message || '변환했습니다.', (r.warnings || []).length ? 'err' : 'ok');
+      await renderDetail(clear(root), id);
+    } catch (err) {
+      toast(err.message, 'err');
+      b.disabled = false; b.textContent = old;
+    }
+  }
 
   // 복사 · 견적서 보기 · 삭제는 견적 작성(읽기 전용) 화면과 같이 쓴다
   function onCopy() { return copyQuote(quote); }
