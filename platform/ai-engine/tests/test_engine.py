@@ -146,3 +146,31 @@ def test_cli_mode_missing_executable():
     s = Settings(ai_engine_token="t", llm_mode="cli", claude_cli="no-such-claude-cli-xyz")
     with pytest.raises(LlmError, match="찾지 못했습니다"):
         complete(s, system="s", prompt="p")
+
+
+def test_extract_items_stub_returns_empty_blocks(client):
+    r = client.post("/v1/tasks/quote.extract_items", headers=H, json={"input": {"text": "견적서 글자"}})
+    assert r.status_code == 200
+    out = r.json()["output"]
+    assert out["stub"] is True and out["parsed"] is False and out["blocks"] == []
+
+
+def test_normalize_blocks_drops_unknown_and_keeps_document_numbers():
+    from app.tasks.quote import normalize_blocks
+
+    blocks = normalize_blocks([
+        {"block_code": "service", "title": "월 이용료", "subtotal": "1,200,000",
+         "items": [{"name": "기본 서비스", "qty": "2", "proposed_price": "600,000원", "amount": 1200000},
+                   {"name": "", "amount": 5},                      # 이름 없는 줄은 버린다
+                   {"name": "별도협의", "qty": 0, "amount": "-"}]},  # 읽지 못한 금액은 0 — 만들지 않는다
+        {"block_code": "UNKNOWN", "items": [{"name": "x"}]},        # 모르는 블록 코드는 버린다
+        "not-a-block",
+    ])
+    assert [b["block_code"] for b in blocks] == ["SERVICE"]
+    b = blocks[0]
+    assert b["recurring"] is True and b["subtotal"] == 1_200_000
+    assert [i["name"] for i in b["items"]] == ["기본 서비스", "별도협의"]
+    assert b["items"][0] == {"category": "", "name": "기본 서비스", "spec": "", "qty": 2.0, "unit": "",
+                             "base_price": 0, "proposed_price": 600_000, "amount": 1_200_000}
+    # 수량도 금액도 없는 줄 — 없던 수량 1 을 만들지 않는다
+    assert b["items"][1]["qty"] == 0.0 and b["items"][1]["amount"] == 0

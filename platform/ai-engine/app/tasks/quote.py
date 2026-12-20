@@ -197,3 +197,139 @@ def _extract_quote(inp: ExtractQuoteInput, ctx: dict[str, Any], settings: Settin
 register(Task(id="quote.extract_quote", app="quote",
               description="예전 견적서 글자에서 고객사 · 솔루션 · 구축형태 · 금액 뽑기 (LLM) — 인장시스템에서 가져온 견적의 빈 칸을 채운다",
               input_model=ExtractQuoteInput, handler=_extract_quote, tags=["quote"]))
+
+
+# ── 예전 견적서에서 견적 구성(블록 · 품목) 뽑기(2026-12-20) ──────────────────────
+# 가져온 견적(IM…)을 현재 구조(블록형)로 옮길 때 쓴다 — 견적앱의 '구성 변환'과 일괄 변환 프로그램이 부른다.
+# 머리 항목(고객사 · 솔루션 · 구축형태 · 금액)은 quote.extract_quote 와 같은 규칙이고, 여기에 표의 줄을 블록별로 더 뽑는다.
+# 금액은 글에 적힌 숫자만 옮긴다. 줄 금액을 읽지 못한 줄은 0 으로 두고, 합계를 맞추려고 값을 만들지 않는다
+# — 어긋남은 견적앱이 원본 금액과 대조해 경고로 남긴다.
+
+BLOCK_CODES = ("SOLUTION", "SETUP", "LICENSE", "LABOR", "SERVICE", "MAINT", "DATASVC")
+RECURRING_BLOCKS = ("SERVICE", "MAINT", "DATASVC")
+MAX_BLOCKS = 12
+MAX_ITEMS = 60
+
+
+class ExtractItemsInput(BaseModel):
+    #: 견적서 PDF 에서 뽑은 글자(표가 끝나는 쪽까지)
+    text: str = Field(..., min_length=1, max_length=40_000)
+    subject: str = Field("", max_length=300)
+    file_name: str = Field("", max_length=300)
+
+
+EXTRACT_ITEMS_SYSTEM = (
+    "너는 세포아소프트 견적서를 읽어 견적 구성을 뽑는 도구다. 견적서 글자(PDF 에서 뽑아 줄 순서가 흐트러져 있다)를 읽고 JSON 하나만 출력한다"
+    "(설명 · 코드블록 없이): "
+    '{"customer":"고객사명","solution":"코드","deployment":"코드","onetime_amount":0,"monthly_amount":0,'
+    '"blocks":[{"block_code":"코드","title":"표 제목","subtotal":0,'
+    '"items":[{"category":"구분","name":"품목","spec":"세부내역","qty":1,"unit":"단위","base_price":0,"proposed_price":0,"amount":0}]}]}. '
+    "solution 코드는 EXPENSE, PROCURE, SEAL 중 하나이고 deployment 코드는 ONPREM, SAAS, PCLOUD 중 하나다(모르면 빈 문자열). "
+    "규칙 — customer: 수신처(고객사) 이름만. 세포아소프트 · 담당 영업사원 이름은 고객사가 아니다. "
+    "solution: 경비관리 · 무전표 · e-Accounting · Expense 는 EXPENSE, 전자구매 · SRM · 구매 · Sourcing · Ordering 은 PROCURE, "
+    "전자인장 · 인장관리 · 전자계약 은 SEAL. "
+    "deployment: 클라우드서비스 · SaaS · 월 사용료 중심이면 SAAS, 고객 전용 프라이빗 클라우드로 전체를 구성하면 PCLOUD, "
+    "구축형 · 온프레미스 · 라이선스 일시불이면 ONPREM. "
+    "onetime_amount: 부가세 별도 일시불 최종 견적금액(할인 · 절사 뒤)을 원 단위 정수로. "
+    "monthly_amount: 부가세 별도 월 사용료 최종 금액을 원 단위 정수로. 견적서 머리의 큰 금액을 우선한다. "
+    "blocks: 견적서의 금액 표 하나가 블록 하나다. block_code 는 SOLUTION(솔루션 · 패키지 가격), SETUP(셋업 · 초기 구축비), "
+    "LICENSE(라이선스 · 제3자 소프트웨어), LABOR(개발 인건비 · 투입 인력), SERVICE(월 서비스 이용료), MAINT(유지보수), "
+    "DATASVC(데이터서비스 월 사용료) 중 하나다. "
+    "items: 표의 줄을 위에서부터 차례로. 소계 · 합계 · 부가세 · 할인 줄은 items 에 넣지 않는다. "
+    "LABOR 블록의 줄은 name 에 역할 · 등급, qty 에 투입 공수, unit 에 견적서가 쓴 단위(MM, M/D, 일 등)를 그대로 쓴다. "
+    "base_price 는 기준단가(정가), proposed_price 는 제안단가, amount 는 그 줄의 제안금액이다. 모두 원 단위 정수. "
+    "subtotal 은 그 표의 소계(할인 전). 월 단위 표는 월 금액으로 쓴다. "
+    "글에서 확인할 수 없는 값은 빈 문자열 또는 0 으로 두고 지어내지 않는다. 표가 없으면 blocks 는 빈 배열이다."
+)
+
+
+def _money(v: Any) -> int:
+    try:
+        n = int(float(str(v).replace(",", "").replace("원", "").strip() or 0))
+    except ValueError:
+        return 0
+    return n if n > 0 else 0
+
+
+def _qty(v: Any) -> float:
+    try:
+        n = float(str(v).replace(",", "").strip() or 0)
+    except ValueError:
+        return 0.0
+    return round(n, 2) if 0 < n < 1_000_000 else 0.0
+
+
+def normalize_blocks(raw: Any) -> list[dict[str, Any]]:
+    """모델이 돌려준 blocks 를 견적앱이 그대로 저장할 수 있는 모양으로 다듬는다. 모르는 블록 코드 · 이름 없는 줄은 버린다."""
+    out: list[dict[str, Any]] = []
+    for b in raw if isinstance(raw, list) else []:
+        if not isinstance(b, dict) or len(out) >= MAX_BLOCKS:
+            continue
+        code = str(b.get("block_code") or "").strip().upper()
+        if code not in BLOCK_CODES:
+            continue
+        items: list[dict[str, Any]] = []
+        for it in b.get("items") if isinstance(b.get("items"), list) else []:
+            if not isinstance(it, dict) or len(items) >= MAX_ITEMS:
+                continue
+            name = str(it.get("name") or "").strip()[:150]
+            if not name:
+                continue
+            proposed = _money(it.get("proposed_price"))
+            amount = _money(it.get("amount"))
+            # 수량이 비었으면("-") 금액이 있는 줄만 1 로 본다 — 금액도 없는 줄에 없던 수량을 만들지 않는다
+            qty = _qty(it.get("qty")) or (1.0 if (proposed or amount) else 0.0)
+            items.append({
+                "category": str(it.get("category") or "").strip()[:50],
+                "name": name,
+                "spec": str(it.get("spec") or "").strip()[:300],
+                "qty": qty,
+                "unit": str(it.get("unit") or "").strip()[:20],
+                "base_price": _money(it.get("base_price")),
+                "proposed_price": proposed,
+                "amount": amount,
+            })
+        out.append({
+            "block_code": code,
+            "title": str(b.get("title") or "").strip()[:120],
+            "recurring": code in RECURRING_BLOCKS,
+            "subtotal": _money(b.get("subtotal")),
+            "items": items,
+        })
+    return out
+
+
+def _extract_items(inp: ExtractItemsInput, ctx: dict[str, Any], settings: Settings) -> TaskResult:
+    import json
+    import re
+
+    prompt = (f"## 신청명\n{inp.subject or '-'}\n\n## 파일 이름\n{inp.file_name or '-'}\n\n## 견적서 글자\n{inp.text}\n\n"
+              "위 견적서의 머리 항목과 견적 구성을 JSON 으로 뽑아라.")
+    r = llm.complete(settings, system=EXTRACT_ITEMS_SYSTEM, prompt=prompt, model=ctx.get("options", {}).get("model"), max_tokens=8000)
+    data: dict[str, Any] = {}
+    if not r.stub:
+        m = re.search(r"\{.*\}", r.text, re.S)
+        if m:
+            try:
+                got = json.loads(m.group(0))
+                data = got if isinstance(got, dict) else {}
+            except ValueError:
+                data = {}
+    solution = str(data.get("solution") or "").strip().upper()
+    deployment = str(data.get("deployment") or "").strip().upper()
+    out = {
+        "customer": str(data.get("customer") or "").strip()[:150],
+        "solution": solution if solution in ("EXPENSE", "PROCURE", "SEAL") else "",
+        "deployment": deployment if deployment in ("ONPREM", "SAAS", "PCLOUD") else "",
+        "onetime_amount": _money(data.get("onetime_amount")),
+        "monthly_amount": _money(data.get("monthly_amount")),
+        "blocks": normalize_blocks(data.get("blocks")),
+        "parsed": bool(data),
+        "stub": r.stub,
+    }
+    return TaskResult(output=out, model=r.model, input_tokens=r.input_tokens, output_tokens=r.output_tokens)
+
+
+register(Task(id="quote.extract_items", app="quote",
+              description="예전 견적서 글자에서 견적 구성(블록 · 품목)과 머리 항목 뽑기 (LLM) — 가져온 견적을 현재 구조로 옮긴다",
+              input_model=ExtractItemsInput, handler=_extract_items, tags=["quote"]))
