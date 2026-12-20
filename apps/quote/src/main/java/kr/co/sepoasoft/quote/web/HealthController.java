@@ -18,7 +18,7 @@ import org.springframework.web.bind.annotation.RestController;
 import kr.co.sepoasoft.quote.web.auth.AuthSettings;
 
 /**
- * 헬스체크. context path 가 {@code /quote2} 이므로 실제 경로는 {@code /quote2/api/health} 다.
+ * 헬스체크. context path 가 {@code /quote} 이므로 실제 경로는 {@code /quote/api/health} 다.
  *
  * <p><b>DB 는 {@code SELECT 1} 로만 확인한다.</b> 개발 DB 를 Node 앱과 공유 중이라
  * 쓰기 쿼리를 넣지 않는다. 커넥션이 실제로 열리는지까지 봐야 하므로 단순 풀 상태 조회로

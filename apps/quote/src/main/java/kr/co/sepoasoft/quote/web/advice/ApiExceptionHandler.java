@@ -16,7 +16,7 @@ import org.springframework.web.servlet.resource.NoResourceFoundException;
 import jakarta.servlet.http.HttpServletRequest;
 
 /**
- * 오류 응답 형태를 Node 와 맞춘다 — {@code quote-legacy/docs/API-spec.md} 1-2절.
+ * 오류 응답 형태를 Node 와 맞춘다 — {@code docs/API-spec.md} 1-2절.
  *
  * <ul>
  *   <li>라우트가 직접 낸 오류: {@code {"error":"코드"}} 또는 {@code {"error":"코드","message":"문구"}}</li>
@@ -62,7 +62,7 @@ public class ApiExceptionHandler {
 
     /**
      * Express {@code req.originalUrl} 에 해당하는 값. Node 는 게이트웨이가 {@code /quote} 를 떼고 넘기므로
-     * {@code /api/…} 로 시작한다. Java 는 context path {@code /quote2} 가 붙어 있으므로 떼어 낸다.
+     * {@code /api/…} 로 시작한다. Java 는 context path {@code /quote} 가 붙어 있으므로 떼어 낸다.
      */
     static String originalUrl(HttpServletRequest req) {
         String path = req.getRequestURI().substring(req.getContextPath().length());

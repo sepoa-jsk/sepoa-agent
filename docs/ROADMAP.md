@@ -23,7 +23,7 @@
 
 ## 1단계 — 견적 J5~J9
 
-정본: `apps/quote-legacy/docs/WBS-java.md`. 플랫폼 결정에 따라 아래를 조정한다.
+정본: `apps/quote/docs/WBS-java.md`. 플랫폼 결정에 따라 아래를 조정한다.
 
 | J | 원래 계획 | 조정 |
 |---|---|---|

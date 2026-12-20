@@ -1,9 +1,9 @@
 // API 래퍼 — 세션 쿠키 기반. 오류 시 {status, error, message} throw.
 
-// Java 앱의 context-path 가 /quote2 라 모든 요청에 prefix를 붙인다.
-// 게이트웨이(:8080/quote2/)와 직접 접속(:3200/quote2/) 모두 같은 경로다.
-// J9 에서 /quote 를 Java 로 전환할 때 이 값도 함께 바꾼다.
-const BASE = '/quote2';
+// Java 앱의 context-path 가 /quote 라 모든 요청에 prefix를 붙인다.
+// 게이트웨이(:8080/quote/)와 직접 접속(:3200/quote/) 모두 같은 경로다.
+// 2026-12-21 J9 전환 — Node 앱을 지우면서 /quote2 에서 /quote 로 바꿨다.
+const BASE = '/quote';
 
 async function req(method, path, body) {
   const url = BASE + path;

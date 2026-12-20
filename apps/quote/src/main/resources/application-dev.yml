@@ -1,12 +1,13 @@
 # 개발 프로파일 — 내장 Tomcat 으로 직접 기동할 때 쓴다.
 #
-# context-path 는 여기에만 둔다. 운영은 외부 Tomcat 에 quote2.war 로 배포하고,
-# 그때는 WAR 파일명이 context path 를 정하므로 여기서 또 지정하면 /quote2/quote2 가 된다.
+# context-path 는 여기에만 둔다. 운영은 외부 Tomcat 에 quote.war 로 배포하고,
+# 그때는 WAR 파일명이 context path 를 정하므로 여기서 또 지정하면 /quote/quote 가 된다.
+# (2026-12-21 J9 전환 — Node 앱을 지우면서 /quote2 → /quote)
 
 server:
   port: ${JAVA_PORT:3200}
   servlet:
-    context-path: /quote2
+    context-path: /quote
 
 spring:
   # ⚠️ Flyway 자동 실행 금지 (J4).
@@ -27,12 +28,10 @@ spring:
   # 주의: properties 파서는 백슬래시를 이스케이프 문자로 본다. 비밀번호에 \ 가 있으면
   # 이 경로로는 값이 깨지므로, 그때는 OS 환경변수로 직접 넘길 것.
   #
-  # 2026-10-08 플랫폼 재구성: Node 앱이 apps/quote-legacy/ 로 이동했다.
-  # 자기 폴더의 .env(apps/quote/.env)를 먼저 찾고, 없으면 legacy 의 .env 를 쓴다.
-  # 뒤에 오는 import 가 앞의 값을 덮어쓰므로 legacy 를 앞에 둔다.
+  # 자기 폴더의 .env(apps/quote/.env)를 읽는다. Node 앱(quote-legacy)을 지우면서
+  # 그쪽 .env 를 이 폴더로 옮겼다(2026-12-21).
   config:
     import:
-      - "optional:file:../quote-legacy/.env[.properties]"
       - "optional:file:./.env[.properties]"
 
   # 화면 파일(static/)을 브라우저가 캐시하지 않게 한다 — 고친 화면이 바로 보이도록.

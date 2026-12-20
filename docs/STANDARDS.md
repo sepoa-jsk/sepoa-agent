@@ -81,7 +81,7 @@ Map<String, Object> res = ai.post().uri("/v1/tasks/{id}", "common.summarize")
 
 ## 7. 화면
 
-- SingleSuite 디자인 토큰 (`apps/quote-legacy/docs/ui-mockup.html` 의 `:root` 가 현재 정본):
+- SingleSuite 디자인 토큰 (`apps/quote/docs/ui-mockup.html` 의 `:root` 가 현재 정본):
   Primary `#0747A6`, Pretendard 13px, Lucide 16px, radius 3px, ERP 고밀도 레이아웃.
 - 금지: 금액 `₩` 기호(단위는 헤더에), 그리드 내 이모지, 배지형 건수 표시.
 

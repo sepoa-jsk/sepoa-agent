@@ -1,9 +1,10 @@
-require('dotenv').config({ path: require('path').join(__dirname, '../../../quote-legacy/.env') });
+require('dotenv').config({ path: require('path').join(__dirname, '../../.env') });
 const fs = require('fs');
 const mysql = require('mysql2/promise');
 
 (async () => {
-  const file = process.argv[2] || 'apps/quote-legacy/db/migrations/009_20260715_master_schema.sql';
+  const file = process.argv[2];
+  if (!file) { console.error('사용법: node applyschema.js <sql파일경로>'); process.exit(1); }
   let sql = fs.readFileSync(file, 'utf8');
 
   const conn = await mysql.createConnection({

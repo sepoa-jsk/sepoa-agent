@@ -80,8 +80,7 @@ sepoa-agent/
 │   ├─ gateway/            경로 프록시 (의존성 0)
 │   └─ ai-engine/          Python AI 엔진
 ├─ apps/
-│   ├─ quote/              견적자동화 — Java (주력) + tools/(DB·대조 도구)
-│   ├─ quote-legacy/       견적자동화 — Node 참조 구현. J7 후 삭제
+│   ├─ quote/              견적자동화 — Java + tools/(DB 점검·이관 도구) + docs/(견적 문서 정본). Node 참조 구현(quote-legacy)은 2026-12-21 삭제
 │   ├─ blog/               블로그작성 — 현행 Node 콘솔 + Claude Code 하네스. Java 이식 예정
 │   └─ daily-work/         일일업무관리 — Java 이식 예정 (현행 Python 은 별도 레포 work_agent)
 ├─ docs/                   플랫폼 문서 (이 문서 · STANDARDS · ROADMAP)
@@ -97,8 +96,7 @@ sepoa-agent/
 | 대상 | 경로 | 포트 | 스택 |
 |---|---|---|---|
 | 게이트웨이 | `/` | 8080 | Node |
-| 견적자동화 (Node, 전환 전) | `/quote` | 3100 | Node |
-| 견적자동화 (Java) | `/quote2` → J9 후 `/quote` | 3200 | Java |
+| 견적자동화 | `/quote` | 3200 | Java |
 | 일일업무관리 | `/work` | 3300 | Java (예정) |
 | 블로그작성 | `/blog` | 4317 → 이식 후 3400 | Node → Java |
 | AI 엔진 | (비노출) | 8100 | Python |

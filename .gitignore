@@ -21,3 +21,6 @@ __pycache__/
 .venv/
 .pytest_cache/
 .ruff_cache/
+
+# 견적 샘플 엑셀(고객 자료일 수 있어 올리지 않는다)
+apps/quote/docs/*.xlsx

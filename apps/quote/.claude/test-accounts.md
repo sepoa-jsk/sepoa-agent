@@ -1,6 +1,6 @@
 # 테스트 계정 (로컬 개발 서버 전용)
 
-- 서버: http://localhost:3200/quote2/ (dev 프로파일, `AUTH_MODE=dev` — 이메일만으로 로그인, 비밀번호 없음)
+- 서버: http://localhost:3200/quote/ (dev 프로파일, `AUTH_MODE=dev` — 이메일만으로 로그인, 비밀번호 없음)
 - 로그인 이메일: jsk@sepoasoft.co.kr (2026-12-10 사용자 지정)
 
 규칙

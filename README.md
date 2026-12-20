@@ -5,7 +5,7 @@
 
 | 업무 | 부서 | 경로 | 위치 | 상태 |
 |---|---|---|---|---|
-| 견적자동화 | 영업 | `/quote` | `apps/quote` (Java) · `apps/quote-legacy` (Node, 운영 중) | Java 이식 J5~J9 진행 |
+| 견적자동화 | 영업 | `/quote` | `apps/quote` (Java) | Node 앱은 2026-12-21 에 정리(J9 전환) |
 | 블로그작성 | 마케팅 | `/blog` | `apps/blog` (Node + Claude Code 하네스) | Java 이식 예정 |
 | AI 엔진 | (내부) | 비노출 | `platform/ai-engine` (Python) | 골격 |
 
@@ -22,7 +22,7 @@
 
 ```powershell
 .\dev.ps1                 # ports.json 의 활성 업무 + AI 엔진 + 게이트웨이를 각각 새 창으로 기동
-.\dev.ps1 -Only quote2    # 일부만 (게이트웨이는 항상 기동)
+.\dev.ps1 -Only quote     # 일부만 (게이트웨이는 항상 기동)
 .\dev.ps1 -List           # 기동하지 않고 목록만
 ```
 
@@ -32,8 +32,7 @@
 
 | 대상 | 명령 |
 |---|---|
-| 견적 Node | `cd apps\quote-legacy; npm install` · `.env` 필요 |
-| 견적 Java | JDK 17. `.env` 는 `apps/quote/.env` 또는 `apps/quote-legacy/.env` |
+| 견적 Java | JDK 17. `.env` 는 `apps/quote/.env` (`.env.example` 을 복사해 채운다) |
 | 견적 도구 | `cd apps\quote\tools; npm install` |
 | 블로그 | `cd apps\blog\web-console; npm install` · `.env` |
 | AI 엔진 | `cd platform\ai-engine; uv sync; copy .env.example .env` |
@@ -43,7 +42,7 @@
 
 ```
 platform/  ports.json · gateway/ · ai-engine/
-apps/      quote/ · quote-legacy/ · blog/
+apps/      quote/ · blog/
 docs/      ARCHITECTURE · STANDARDS · ROADMAP
 dev.ps1
 ```

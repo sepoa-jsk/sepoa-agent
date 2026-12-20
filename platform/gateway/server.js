@@ -27,7 +27,7 @@ function loadConfig() {
   const routes = (cfg.apps || [])
     .filter((a) => a.enabled !== false && a.path)
     .map((a) => ({ ...a, host: a.host || process.env[`${a.id.toUpperCase()}_HOST`] || '127.0.0.1' }))
-    // 긴 경로부터 맞춘다 (/quote2 가 /quote 에 먼저 걸리지 않도록)
+    // 긴 경로부터 맞춘다 (/quote-x 같은 긴 경로가 /quote 에 먼저 걸리지 않도록)
     .sort((x, y) => y.path.length - x.path.length);
   return { cfg, routes };
 }
@@ -35,7 +35,7 @@ function loadConfig() {
 let { cfg, routes } = loadConfig();
 const PORT = Number(process.env.GATEWAY_PORT) || (cfg.gateway && cfg.gateway.port) || 8080;
 
-/** /quote2/x 는 /quote2 에, /quote/x 는 /quote 에. /quoteX 는 어디에도 맞지 않는다. */
+/** /quote/x 는 /quote 에. /quoteX 는 어디에도 맞지 않는다(경로 경계). */
 function matchRoute(url) {
   const p = url.split('?')[0];
   return routes.find((r) => p === r.path || p.startsWith(r.path + '/'));

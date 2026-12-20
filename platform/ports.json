@@ -7,28 +7,14 @@
       "name": "견적자동화",
       "dept": "영업",
       "path": "/quote",
-      "port": 3100,
-      "stripPrefix": true,
-      "stack": "node",
-      "dir": "apps/quote-legacy",
-      "start": "npm start",
-      "health": "/api/health",
-      "enabled": true,
-      "note": "Node 참조 구현. J9 에서 /quote 를 Java(3200)로 전환하고 J7 이후 삭제"
-    },
-    {
-      "id": "quote2",
-      "name": "견적자동화 (Java)",
-      "dept": "영업",
-      "path": "/quote2",
       "port": 3200,
       "stripPrefix": false,
       "stack": "java",
       "dir": "apps/quote",
       "start": ".\\mvnw.cmd spring-boot:run",
-      "health": "/quote2/api/health",
+      "health": "/quote/api/health",
       "enabled": true,
-      "note": "Spring Boot context-path 가 /quote2 라 접두어를 떼지 않는다"
+      "note": "Spring Boot context-path 가 /quote 라 접두어를 떼지 않는다. 2026-12-21 J9 전환 — Node 앱(3100)을 지우고 /quote2 에서 /quote 로 옮겼다"
     },
     {
       "id": "blog",

@@ -16,8 +16,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 | `docs/STANDARDS.md` | 업무 앱 계약(경로·health·인증 헤더·DB·오류 형식), 새 업무 추가 절차 |
 | `docs/ROADMAP.md` | 단계별 계획 (기반 → 견적 → 블로그 → 일일업무 → 공통 인증) |
 | `platform/ports.json` | 업무 목록·포트·경로·기동 명령의 **단일 출처**. 게이트웨이와 `dev.ps1` 이 이 파일만 읽는다 |
-| `apps/quote-legacy/CLAUDE.md` | 견적 도메인 규칙(계산 규약·회귀 방어선·금지 규약). 견적 작업 시 필수 |
-| `apps/quote-legacy/docs/` | 견적 WBS(`WBS-java.md`)·`PROGRESS.md`·`LESSONS.md`·UI 정본(`ui-mockup.html`). `apps/quote/docs/` 에는 문서를 두지 않는다 |
+| `apps/quote/CLAUDE.md` | 견적 도메인 규칙(계산 규약·회귀 방어선·금지 규약). 견적 작업 시 필수. Node 앱 시절에 쓴 문서라 Node 경로(`src/…`, `npm test`)가 남아 있다 — 규칙만 따른다 |
+| `apps/quote/docs/` | 견적 WBS(`WBS-java.md`)·`PROGRESS.md`·`LESSONS.md`·`API-spec.md`·UI 정본(`ui-mockup.html`)·참고 견적서(`reference-quotes/`) |
 | `apps/blog/backend/CLAUDE.md` | 블로그 하네스 규칙 |
 
 위 문서 중 일부(HANDOFF, ARCHITECTURE 6장, `apps/quote/docs/README.md`)는 2026-10 시점 기록이라 Java 이식 진행 상태가 실제 코드보다 뒤처져 있다. 현재 상태는 `git log` 와 코드로 확인한다.
@@ -26,8 +26,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ```
 브라우저 → platform/gateway :8080 (경로 프록시, 의존성 0, Node 내장 http)
-             ├ /quote   → apps/quote-legacy :3100  Node/Express 참조 구현 (stripPrefix)
-             ├ /quote2  → apps/quote        :3200  Spring Boot, context-path /quote2 (주력)
+             ├ /quote   → apps/quote        :3200  Spring Boot, context-path /quote
              └ /blog    → apps/blog/web-console :4317  Node 콘솔 → `claude -p` 로 apps/blog/backend 하네스 실행
            Java 업무 앱 → platform/ai-engine :8100 (FastAPI, X-Internal-Token, 게이트웨이 비노출) → Anthropic
 공용 MariaDB — 테이블 접두어: sq_ 견적 · bl_ 블로그 · dw_ 일일업무 · pf_ 플랫폼 공통
@@ -45,9 +44,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 - Java 17 · Spring Boot 3.5 · Maven Wrapper · JdbcTemplate · Flyway. 패키지 `kr.co.sepoasoft.quote` — `domain/pricing`(계산 엔진) · `domain/quote` · `web`(컨트롤러, PDF·Excel·메일, 인장시스템 연계, AI 검토) · `config`.
 - 화면은 `src/main/resources/static/` 의 바닐라 ES 모듈(빌드 도구 없음). 프론트만 바꿨으면 `.\mvnw.cmd -q resources:resources` 로 실행 중 서버에 반영한다.
-- 접속 정보는 yml 에 없다. dev 프로파일이 `apps/quote/.env`, 없으면 `apps/quote-legacy/.env` 를 읽는다. `DB_*` 에는 기본값이 없어 값이 없으면 기동이 실패한다(의도된 동작).
+- 접속 정보는 yml 에 없다. dev 프로파일이 `apps/quote/.env` 를 읽는다. `DB_*` 에는 기본값이 없어 값이 없으면 기동이 실패한다(의도된 동작).
 - **Flyway 는 dev 에서 꺼져 있다**(`enabled: false`). 스키마 변경은 `src/main/resources/db/migration/V{n}__*.sql` 을 새 번호로 추가하고, 공유 개발 DB 에는 수동 승인 후 적용한다. 기존 파일은 수정하지 않는다.
-- 실측 픽스처 정본은 `apps/quote-legacy/test/fixtures/` 한 곳이며 Maven 이 테스트 리소스로 복사한다. Node 테스트와 Java 테스트가 같은 파일을 읽는다.
+- 실측 픽스처 정본은 `apps/quote/src/test/fixtures/` 한 곳이며 Maven 이 테스트 리소스로 복사한다.
 - `apps/quote/tools/` 는 DB 점검·대조 스크립트(Node). `check/` 는 조회 전용, `db/`·`ops/` 일부는 데이터를 변경하므로 백업 후에만 실행한다.
 - 코드 변경 후 커밋 전 검증은 `apps/quote/.claude/agents/quote-tester.md` 절차를 따른다. 화면 테스트 계정은 `apps/quote/.claude/test-accounts.md`, 저장이 필요하면 수신처가 `[TEST]` 로 시작하는 새 견적에서만 한다.
 
@@ -62,7 +61,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ```powershell
 .\dev.ps1                      # ports.json 의 활성 업무 + AI 엔진 + 게이트웨이를 각각 새 창으로 기동 → http://localhost:8080/
-.\dev.ps1 -Only quote2         # 일부만 (게이트웨이는 항상 기동)
+.\dev.ps1 -Only quote          # 일부만 (게이트웨이는 항상 기동)
 .\dev.ps1 -List                # 목록만
 ```
 
@@ -70,14 +69,13 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 |---|---|---|---|
 | `apps/quote` | `.\mvnw.cmd spring-boot:run` | `.\mvnw.cmd test` (DB 환경변수 필요) | `.\mvnw.cmd test -Dtest=MeasuredQuoteFixtureTest` |
 | `apps/quote` 화면 계산 | — | `node --test "src/test/js/*.test.mjs"` | `node --test src/test/js/band.test.mjs` |
-| `apps/quote-legacy` | `npm start` / `npm run dev` | `npm test` | `node --test test/quote-block.test.js` |
 | `platform/gateway` | `node server.js` | `npm test` | — |
 | `platform/ai-engine` | `uv run uvicorn app.main:app --port 8100 --reload` | `uv run pytest` | `uv run pytest -k <이름>` |
 | `apps/blog/web-console` | `npm start` | — | — |
 
-최초 준비: `apps/quote-legacy`, `apps/quote/tools`, `apps/blog/web-console` 에서 `npm install`, `platform/ai-engine` 에서 `uv sync; copy .env.example .env`. JDK 는 17.
+최초 준비: `apps/quote/tools`, `apps/blog/web-console` 에서 `npm install`, `platform/ai-engine` 에서 `uv sync; copy .env.example .env`. JDK 는 17.
 
-- 개발 DB(`devmariadb.sepoa.co.kr`)는 사내망 주소다. 사내망·VPN 밖에서는 견적 서버(3100·3200)가 뜨기는 하지만 `/api/health` 가 `db: DOWN`(500)이고, DB 가 필요한 테스트(`mvnw test`, legacy `test/ops/dbdump.test.js`)는 접속 시간 초과로 실패한다. 코드 결함으로 오인하지 않는다.
+- 개발 DB(`devmariadb.sepoa.co.kr`)는 사내망 주소다. 사내망·VPN 밖에서는 견적 서버(3200)가 뜨기는 하지만 `/api/health` 가 `db: DOWN`(500)이고, DB 가 필요한 테스트(`mvnw test`, `tools/ops/dbdump.test.js`)는 접속 시간 초과로 실패한다. 코드 결함으로 오인하지 않는다.
 - 저장소 폴더를 다른 드라이브로 복사했으면 `platform/ai-engine` 에서 `uv sync --reinstall` 을 한 번 돌린다. `.venv` 의 실행 파일이 옛 경로를 기억해 `uv trampoline failed` 로 죽는다.
 - `apps/quote/.claude/launch.json` 과 `quote-tester.md` 의 경로는 `E:\Project\...` 로 고정돼 있다. 다른 위치의 체크아웃에서는 그대로 쓰지 못한다.
 
@@ -88,7 +86,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - 저장된 견적은 스냅샷이다. 임금단가·가격정책이 바뀌어도 기존 견적 값이 변하면 안 된다.
 - 개발 DB(`test_01`)는 Node 앱과 공유한다. 조건 없는 `UPDATE`·`DELETE`, 자동 마이그레이션 실행 금지.
 - JDK 업그레이드 도구(appmod)는 실행하지 않는다 — 미커밋 파일 소실 사고 전례가 있다.
-- 화면: SingleSuite 토큰(Primary `#0747A6`, Pretendard 13px, Lucide 16px, radius 3px, ERP 고밀도). 정본은 `apps/quote-legacy/docs/ui-mockup.html` 의 `:root`. 금액에 `₩` 기호 금지(단위는 컬럼 헤더), 그리드 내 이모지 금지, Excel 내보내기 버튼 금지, 배지형 건수 표시 금지.
+- 화면: SingleSuite 토큰(Primary `#0747A6`, Pretendard 13px, Lucide 16px, radius 3px, ERP 고밀도). 정본은 `apps/quote/docs/ui-mockup.html` 의 `:root`. 금액에 `₩` 기호 금지(단위는 컬럼 헤더), 그리드 내 이모지 금지, Excel 내보내기 버튼 금지, 배지형 건수 표시 금지.
 - 새 업무 추가는 `docs/STANDARDS.md` 6장 절차 — `apps/quote` 를 템플릿으로 복사하고 `ports.json`·포트표·README 를 함께 갱신한다.
 
 ## 커밋

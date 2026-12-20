@@ -12,11 +12,11 @@
 //   node tools/migrate/convert-imported.js --force --ids 168          이미 변환한 건을 지우고 다시
 //   node tools/migrate/convert-imported.js --numbers 대장.csv          먼저 인장시스템에서 가져온 뒤(10건씩) 변환
 //       대장.csv — 한 줄에 "날인신청번호,사용처". 사용처는 없어도 된다. 머리줄 · 번호가 아닌 줄은 건너뛴다
-//   --base http://127.0.0.1:3200/quote2    견적앱 주소(기본값. 환경변수 QUOTE_BASE)
+//   --base http://127.0.0.1:3200/quote    견적앱 주소(기본값. 환경변수 QUOTE_BASE)
 //   --concurrency 2                        동시에 변환할 건수(기본 1). AI 호출이 한 건에 수십 초 걸린다
 //   --no-convert                           --numbers 와 함께 — 가져오기만 하고 변환은 하지 않는다
 //
-// 인증: .env 의 API_KEY 를 X-API-Key 로 보낸다(apps/quote/.env, 없으면 apps/quote-legacy/.env).
+// 인증: .env 의 API_KEY 를 X-API-Key 로 보낸다(apps/quote/.env).
 // 중단 · 재실행: 중간에 끊어도 된다. 변환을 마친 건은 서버가 건너뛰므로 다시 실행하면 남은 건부터 이어진다.
 // 결과: tools/migrate/reports/convert-<시각>.jsonl (한 줄에 한 건) — 경고가 붙은 건은 원본 견적서와 대조한다.
 // 실패가 한 건이라도 있으면 종료코드 1.
@@ -25,13 +25,13 @@
 const fs = require('fs');
 const path = require('path');
 
-for (const p of ['../../.env', '../../../quote-legacy/.env']) {
-  const f = path.join(__dirname, p);
-  if (fs.existsSync(f)) { require('dotenv').config({ path: f }); break; }
+{
+  const f = path.join(__dirname, '../../.env');
+  if (fs.existsSync(f)) require('dotenv').config({ path: f });
 }
 
 function parseArgs(argv) {
-  const a = { base: process.env.QUOTE_BASE || 'http://127.0.0.1:3200/quote2', concurrency: 1, limit: 0, ids: null,
+  const a = { base: process.env.QUOTE_BASE || 'http://127.0.0.1:3200/quote', concurrency: 1, limit: 0, ids: null,
     force: false, dryRun: false, numbers: null, convert: true };
   for (let i = 0; i < argv.length; i++) {
     const k = argv[i];

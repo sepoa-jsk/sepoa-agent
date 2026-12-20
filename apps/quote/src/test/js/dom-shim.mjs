@@ -23,7 +23,7 @@ globalThis.window = globalThis;
 globalThis.document = any();
 globalThis.localStorage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k) };
 globalThis.sessionStorage = globalThis.localStorage;
-globalThis.location = { hash: '', href: 'http://localhost/quote2/', pathname: '/quote2/', search: '' };
+globalThis.location = { hash: '', href: 'http://localhost/quote/', pathname: '/quote/', search: '' };
 globalThis.addEventListener = () => {};
 globalThis.removeEventListener = () => {};
 globalThis.matchMedia = () => ({ matches: false, addEventListener() {} });

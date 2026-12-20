@@ -13,15 +13,14 @@
 //
 // ── 사용 ────────────────────────────────────────────────────────
 //   node tools/gen-flyway-baseline.js [출력경로]
-//   기본 출력: quote_automation/src/main/resources/db/migration/V1__baseline.sql
+//   기본 출력: apps/quote/src/main/resources/db/migration/V1__baseline.sql
 //
 // 위험도: 안전 (원본 DB 를 읽기만 한다)
 
 const path = require('path');
-require(path.join(__dirname, '..', '..', 'quote-legacy', 'node_modules', 'dotenv'))
-  .config({ path: path.join(__dirname, '..', '..', 'quote-legacy', '.env') });
+require('dotenv').config({ path: path.join(__dirname, '..', '.env') });
 const fs = require('fs');
-const mysql = require(path.join(__dirname, '..', '..', 'quote-legacy', 'node_modules', 'mysql2', 'promise'));
+const mysql = require('mysql2/promise');
 
 const DEFAULT_OUT = path.join(
   __dirname, '..', 'src', 'main', 'resources', 'db', 'migration', 'V1__baseline.sql');

@@ -24,7 +24,7 @@ import kr.co.sepoasoft.quote.web.auth.UserRepository;
 /**
  * {@code /api/auth} — Node {@code routes/auth.js} 이식. 명세 2-2절 (#2~#5).
  *
- * <p><b>세션은 Node 와 공유하지 않는다</b>(J8 전까지). Java 는 자기 세션 쿠키(JSESSIONID, 경로 /quote2)를
+ * <p><b>세션은 Node 와 공유하지 않는다</b>(J8 전까지). Java 는 자기 세션 쿠키(JSESSIONID, 경로 /quote)를
  * 쓰므로 대조할 때는 각 앱에서 따로 dev 로그인한다.
  */
 @RestController

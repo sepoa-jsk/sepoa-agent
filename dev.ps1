@@ -4,7 +4,7 @@
 
 .EXAMPLE
   .\dev.ps1                  # 전체
-  .\dev.ps1 -Only quote2     # 일부 (쉼표로 여러 개: -Only quote,quote2). 게이트웨이는 항상 기동
+  .\dev.ps1 -Only quote      # 일부 (쉼표로 여러 개: -Only quote,blog). 게이트웨이는 항상 기동
   .\dev.ps1 -List            # 목록만 출력
   .\dev.ps1 -NoGateway       # 게이트웨이 제외
 
