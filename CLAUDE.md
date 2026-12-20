@@ -8,10 +8,13 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 > 상위 폴더 `D:\Project\CLAUDE.md` (동희산업 DevSRM)는 **다른 프로젝트 규칙**이다. 품번·목표가·목업 규칙 등은 이 저장소에 적용하지 않는다.
 
+**작업을 시작할 때 `docs/PROGRESS.md` 를 먼저 읽는다.** 지금 상태 · 최근에 한 일 · 열려 있는 일이 거기에 있다. 작업을 마치면 그 문서의 "현재 상태" · "열려 있는 일"을 고치고 한 일을 날짜 구획으로 덧붙인다. 확인하지 못한 것은 "확인 못 함"으로 적는다.
+
 정본 문서 — 구조를 바꾸는 작업 전에 먼저 읽는다.
 
 | 문서 | 내용 |
 |---|---|
+| `docs/PROGRESS.md` | **작업 기록.** 현재 상태 · 열려 있는 일 · 날짜별 작업 내용 · 개발 DB 에 직접 적용한 변경. 매 작업의 시작과 끝에 본다 |
 | `docs/ARCHITECTURE.md` | 전체 구조, Java/Python 경계 규칙, 스택 표준, 결정 기록. 구조 결정은 이 문서를 먼저 고친다 |
 | `docs/STANDARDS.md` | 업무 앱 계약(경로·health·인증 헤더·DB·오류 형식), 새 업무 추가 절차 |
 | `docs/ROADMAP.md` | 단계별 계획 (기반 → 견적 → 블로그 → 일일업무 → 공통 인증) |
@@ -20,7 +23,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 | `apps/quote/docs/` | 견적 WBS(`WBS-java.md`)·`PROGRESS.md`·`LESSONS.md`·`API-spec.md`·UI 정본(`ui-mockup.html`)·참고 견적서(`reference-quotes/`) |
 | `apps/blog/backend/CLAUDE.md` | 블로그 하네스 규칙 |
 
-위 문서 중 일부(HANDOFF, ARCHITECTURE 6장, `apps/quote/docs/README.md`)는 2026-10 시점 기록이라 Java 이식 진행 상태가 실제 코드보다 뒤처져 있다. 현재 상태는 `git log` 와 코드로 확인한다.
+위 문서 중 일부(ARCHITECTURE 6장, `apps/quote/docs/` 의 WBS · PROGRESS)는 2026-10 시점 기록이라 Java 이식 진행 상태가 실제 코드보다 뒤처져 있다. 현재 상태는 `git log` 와 코드로 확인한다.
 
 ## 구성 요소
 
