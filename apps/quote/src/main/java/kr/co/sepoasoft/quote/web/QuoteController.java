@@ -52,10 +52,12 @@ public class QuoteController {
     private final QuotePdf pdf;
     private final QuoteExcel excel;
     private final QuoteMailer mailer;
+    private final ObjectProvider<QuoteBundle> bundles; // 복수안 묶음(V48) — 견적을 지울 때 남은 안을 정리한다
     private final ObjectProvider<SystemController> system; // 메일 발송 이력(V10 sq_quote_dispatch) — 없으면(단위 시험 등) 남기지 않는다
 
     public QuoteController(Rows db, QuoteLoader loader, QuoteCalc calc, QuoteWriter writer, QuoteHtml html,
-            QuotePdf pdf, QuoteExcel excel, QuoteMailer mailer, ObjectProvider<SystemController> system) {
+            QuotePdf pdf, QuoteExcel excel, QuoteMailer mailer, ObjectProvider<SystemController> system,
+            ObjectProvider<QuoteBundle> bundles) {
         this.db = db;
         this.loader = loader;
         this.calc = calc;
@@ -65,6 +67,7 @@ public class QuoteController {
         this.excel = excel;
         this.mailer = mailer;
         this.system = system;
+        this.bundles = bundles;
     }
 
     /**
@@ -210,8 +213,11 @@ public class QuoteController {
     @DeleteMapping("/{id}")
     public Map<String, Object> delete(@PathVariable String id) {
         double n = Js.number(id);
+        QuoteBundle bundle = bundles.getIfAvailable();
+        Object bundleKey = bundle == null || Double.isNaN(n) ? null : bundle.keyOf((long) n);
         int r = Double.isNaN(n) ? 0 : db.update("DELETE FROM sq_quotes WHERE id = ?", Js.json(n));
         if (r == 0) throw ApiException.notFound();
+        if (bundleKey != null) bundle.afterDelete(bundleKey);
         // 첨부파일(V17)은 외래키가 없어 따로 지운다 — 표가 아직 없으면 건너뛴다
         Map<String, Object> ft = db.first("SELECT COUNT(*) AS n FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'sq_quote_files'");
         if (ft != null && ((Number) ft.get("n")).longValue() > 0) db.update("DELETE FROM sq_quote_files WHERE quote_id = ?", Js.json(n));
@@ -249,7 +255,7 @@ public class QuoteController {
             throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "DB_NOT_READY", "DB 변경(V13 — 차수 추가 사유 칸)이 아직 적용되지 않았습니다.");
         }
         String reason = body == null || body.get("reason") == null ? "" : String.valueOf(body.get("reason")).strip();
-        if (reason.isEmpty()) throw new ApiException(HttpStatus.BAD_REQUEST, "REASON_REQUIRED", "차수 추가 사유를 넣으세요.");
+        if (reason.isEmpty()) throw new ApiException(HttpStatus.BAD_REQUEST, "REASON_REQUIRED", "차수 추가 사유를 입력하세요.");
         if (reason.length() > 500) throw new ApiException(HttpStatus.BAD_REQUEST, "REASON_TOO_LONG", "차수 추가 사유는 500자까지입니다.");
         Map<String, Object> q = loader.load(Js.number(id));
         if (q == null) throw ApiException.notFound();
@@ -401,19 +407,24 @@ public class QuoteController {
         List<String> cc = QuoteMailer.split(b.get("cc") == null ? "" : String.valueOf(b.get("cc")));
         String subject = b.get("subject") == null ? "" : String.valueOf(b.get("subject")).trim();
         String text = b.get("body") == null ? "" : String.valueOf(b.get("body"));
-        if (to.isEmpty()) throw new ApiException(HttpStatus.BAD_REQUEST, "NO_RECIPIENT", "받는 사람을 입력하세요.");
+        if (to.isEmpty()) throw new ApiException(HttpStatus.BAD_REQUEST, "NO_RECIPIENT", "수신자를 입력하세요.");
         for (String a : concatList(to, cc)) {
             if (!QuoteMailer.validEmail(a)) throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_EMAIL", "메일 주소가 올바르지 않습니다: " + a);
         }
         if (subject.isEmpty()) throw new ApiException(HttpStatus.BAD_REQUEST, "NO_SUBJECT", "제목을 입력하세요.");
         Map<String, Object> q = blockQuote(id);
 
+        QuoteBundle bundle = bundles.getIfAvailable();
+        List<Map<String, Object>> plans = bundle == null ? List.of(q) : bundle.members(((Number) q.get("id")).longValue());
+
         List<QuoteMailer.Attachment> files = new ArrayList<>();
         String base = attachName(q);
         Map<String, Object> masters = html.masters(q, null);
         if (!Boolean.FALSE.equals(b.get("attach_pdf"))) {
-            files.add(new QuoteMailer.Attachment(base + ".pdf",
-                    pdf.toPdf(html.render(q, html.settings(), masters, true)), "application/pdf"));
+            // 복수안으로 묶인 견적이면 모든 안을 합친 한 파일(미리보기와 같은 PDF)
+            files.add(plans.size() > 1
+                    ? new QuoteMailer.Attachment(QuoteBundle.fileBase(plans) + ".pdf", bundle.render(plans), "application/pdf")
+                    : new QuoteMailer.Attachment(base + ".pdf", pdf.toPdf(html.render(q, html.settings(), masters, true)), "application/pdf"));
         }
         if (Boolean.TRUE.equals(b.get("attach_excel"))) {
             files.add(new QuoteMailer.Attachment(base + ".xlsx", excel.build(q, html.settings(), masters),
@@ -437,6 +448,10 @@ public class QuoteController {
         if (Boolean.FALSE.equals(out.get("dry_run")) && "DRAFT".equals(status)) {
             db.update("UPDATE sq_quotes SET status = 'SENT' WHERE id = ? AND status = 'DRAFT'", q.get("id"));
             status = "SENT";
+            // 합본 PDF 로 함께 나간 안도 발송으로
+            if (plans.size() > 1 && !Boolean.FALSE.equals(b.get("attach_pdf"))) {
+                for (Map<String, Object> p : plans) db.update("UPDATE sq_quotes SET status = 'SENT' WHERE id = ? AND status = 'DRAFT'", p.get("id"));
+            }
         }
         out.put("status", status);
         return out;

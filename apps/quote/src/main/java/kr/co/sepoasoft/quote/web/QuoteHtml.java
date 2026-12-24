@@ -286,6 +286,8 @@ public class QuoteHtml {
                 + "\n  <div class=\"top\">" + (logo != null ? "<img src=\"" + logo + "\">" : "<b>" + esc(supplier) + "</b>")
                 + "<div class=\"addr\">" + esc(addr) + " ☎:" + esc(tel) + "</div></div>"
                 + "\n  <h2 class=\"qt\"><span>Quotation</span></h2>"
+                // 복수안 합본(QuoteBundle)에서만 — '1안 온프레미스 일시불'
+                + (Rows.truthy(quote.get("plan_label")) ? "\n  <div style=\"text-align:center;font-size:15px;font-weight:700;margin:-4px 0 10px\">" + esc(str(quote.get("plan_label"))) + "</div>" : "")
                 + "\n  <div class=\"hdr\">"
                 + "\n    <table class=\"hbox hl\">"
                 + "<tr><td class=\"lbl\">수 신</td><td colspan=\"2\">" + (customer.isEmpty() ? "" : "<b>" + esc(customer) + "</b> 귀중") + "</td></tr>"

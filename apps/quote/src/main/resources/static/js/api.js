@@ -84,7 +84,7 @@ export const api = {
     if (kind) fd.append('kind', kind);
     const res = await fetch(`${BASE}/api/quotes/${id}/files`, { method: 'POST', body: fd, credentials: 'same-origin' });
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.message || `파일 올리기 실패 (${res.status})`);
+    if (!res.ok) throw new Error(data.message || `파일 등록 실패 (${res.status})`);
     return data;
   }, // 목록 필터의 담당자(작성자) 고르기
   getQuote: (id) => req('GET', `/api/quotes/${id}`),
@@ -114,6 +114,11 @@ export const api = {
   sealDownloadUrl: (id) => `${BASE}/api/quotes/${id}/seal/download`, // 날인 완료 문서(pdf · zip)
   excelUrl: (id) => `${BASE}/api/quotes/${id}/excel`,
   pdfUrl: (id) => `${BASE}/api/quotes/${id}/pdf`,
+  // 복수안 묶음(V48) — { members: [{id, quote_no, label, sealed …}] }. 묶이지 않은 견적이면 자기 하나
+  quoteBundle: (id) => req('GET', `/api/quotes/${id}/bundle`),
+  checkBundle: (id, ids) => req('POST', `/api/quotes/${id}/bundle/check`, { ids }), // 묶을 수 있는지만 본다
+  saveBundle: (id, ids) => req('PUT', `/api/quotes/${id}/bundle`, { ids }),
+  bundlePdfUrl: (id) => `${BASE}/api/quotes/${id}/bundle/pdf`,
 
   // 임금단가(개발인건비)
   laborYears: () => req('GET', '/api/labor-rates/years'),

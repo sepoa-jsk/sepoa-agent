@@ -13,16 +13,16 @@ const purposeOf = (memo) => (String(memo || '').match(/\[견적용도\]\s*(.+)/)
 const looksLikeQuoteNo = (s) => /^(qt|s)?\d/i.test(s);
 
 // 유지보수 견적의 [구축 견적 불러오기](2026-11-07)도 이 창을 쓴다 — title · note · okLabel · filter(목록 거르기)
-export async function openQuotePicker({ currentId, onPick, title, note, okLabel, filter }) {
+export async function openQuotePicker({ currentId, onPick, title, note, okLabel, filter, keyword }) { // keyword — 처음 검색어
   let quotes = [];
   let picked = null;           // { quote }
   let seq = 0;                 // 늦게 온 응답이 새 선택을 덮지 않게
 
-  const search = h('input', { class: 'ss-input', placeholder: '고객사 · 견적번호 검색 (Enter)', style: 'flex:1;min-width:0',
+  const search = h('input', { class: 'ss-input', value: keyword || '', placeholder: '고객사 · 견적번호 검색 (Enter)', style: 'flex:1;min-width:0',
     onkeydown: (e) => { if (e.key === 'Enter') load(); } });
   const findBtn = h('button', { class: 'ss-btn ss-btn--gridrow', onclick: () => load() }, '조회');
   const list = h('div', { style: 'flex:1;overflow:auto;border-top:1px solid #E7EAF0' });
-  const info = h('div', { style: 'font-size:12px;color:var(--ss-ink-3);min-height:18px' }, '왼쪽에서 견적서를 고르세요.');
+  const info = h('div', { style: 'font-size:12px;color:var(--ss-ink-3);min-height:18px' }, '왼쪽에서 견적서를 선택하세요.');
   const frame = h('iframe', { style: 'flex:1;width:100%;border:1px solid #E7EAF0;background:#fff' });
   const okBtn = h('button', { class: 'btn btn-primary', disabled: true }, okLabel || '불러오기');
   const previewBtn = h('button', { class: 'btn', disabled: true, onclick: () => { if (picked) viewQuote(picked.quote); } }, '미리보기');
@@ -36,7 +36,7 @@ export async function openQuotePicker({ currentId, onPick, title, note, okLabel,
     title: title || '기존 견적서 불러오기',
     body,
     footer: [h('span', { style: 'margin-right:auto;font-size:12px;color:var(--ss-ink-3)' },
-      note != null ? note : '구성 · 단가 · 특별DC · 결제 방안 · 견적조건을 가져옵니다. 지금 입력한 기본정보(수신처 등)는 그대로 둡니다.'),
+      note != null ? note : '구성 · 단가 · 특별DC · 결제 방안 · 견적조건을 가져옵니다. 현재 입력한 기본정보(수신처 등)는 유지됩니다.'),
     previewBtn, h('button', { class: 'btn', onclick: () => m.close() }, '취소'), okBtn],
   });
   const box = m.back.querySelector('.modal');
@@ -79,7 +79,7 @@ export async function openQuotePicker({ currentId, onPick, title, note, okLabel,
     const my = ++seq;
     picked = null; okBtn.disabled = true; previewBtn.disabled = true;
     paintList();
-    info.textContent = `${q.quote_no} — 그리는 중...`;
+    info.textContent = `${q.quote_no} — 불러오는 중...`;
     try {
       const [detail, html] = await Promise.all([http.getQuote(q.id), http.quoteHtml(q.id)]);
       if (my !== seq) return;

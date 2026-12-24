@@ -77,7 +77,7 @@ public class AiReviewController {
     }
 
     /**
-     * 결재요청 전 AI 검증 — 본문 {report, checks(규칙 판정)} → {results: [{code, title, level, ok, reason, judged}], stub, model}.
+     * 결재요청 전 AI 검증 — 본문 {report, checks(규칙 판정), ids(복수안이면 묶을 견적)} → {results: [{code, title, level, ok, reason, judged}], stub, model}.
      * 사용 중인 항목 중 공통(solution 비움)과 이 견적 솔루션 항목만 쓴다. 항목이 없으면 results 는 빈 목록.
      */
     @PostMapping("/api/quotes/{id}/seal/ai-verify")
@@ -88,7 +88,10 @@ public class AiReviewController {
         // 솔루션은 견적 섹션에 있다(한 견적에 여러 솔루션이면 그 솔루션 항목 모두)
         //   두 표의 정렬 규칙(collation)이 달라 SQL 로 비교하지 않고 여기서 거른다
         java.util.Set<String> sols = new java.util.HashSet<>();
-        for (Map<String, Object> s : db.query("SELECT DISTINCT solution FROM sq_quote_sections WHERE quote_id = ?", id)) {
+        //   복수안은 ids(묶을 견적 전체)의 솔루션을 모두 본다 — 통합 상세의견 하나를 한 번에 검증한다
+        List<Object> ids = new ArrayList<>(List.of(id));
+        if (b.get("ids") instanceof List<?> l) for (Object o : l) if (o instanceof Number n) ids.add(n.longValue());
+        for (Map<String, Object> s : db.query("SELECT DISTINCT solution FROM sq_quote_sections WHERE quote_id IN (" + kr.co.sepoasoft.quote.web.support.Rows.placeholders(ids.size()) + ")", ids.toArray())) {
             if (s.get("solution") != null) sols.add(String.valueOf(s.get("solution")));
         }
         List<Map<String, Object>> items = new ArrayList<>();
@@ -106,7 +109,7 @@ public class AiReviewController {
         Map<String, Object> b = body == null ? Map.of() : body;
         long id;
         try { id = Long.parseLong(String.valueOf(b.get("quoteId")).trim()); }
-        catch (NumberFormatException e) { throw new ApiException(HttpStatus.BAD_REQUEST, "NO_QUOTE", "시험할 견적 번호(ID)를 넣으세요."); }
+        catch (NumberFormatException e) { throw new ApiException(HttpStatus.BAD_REQUEST, "NO_QUOTE", "시험할 견적 번호(ID)를 입력하세요."); }
         Map<String, Object> q = db.first("SELECT id, quote_no, seal_detail FROM sq_quotes WHERE id = ?", id);
         if (q == null) throw new ApiException(HttpStatus.NOT_FOUND, "NO_QUOTE", "견적을 찾지 못했습니다: " + id);
         String detail = "";

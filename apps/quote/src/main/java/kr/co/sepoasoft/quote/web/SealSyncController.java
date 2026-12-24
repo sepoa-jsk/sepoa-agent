@@ -81,10 +81,15 @@ public class SealSyncController {
         this.base = url.replaceFirst("/doCreate$", "");
     }
 
-    /** 견적자동화에서 보낸 건의 날인신청번호 — 번호를 넣지 않고 돌릴 때의 대상 */
+    /**
+     * 번호를 넣지 않고 돌릴 때의 대상 — 임시저장 · 결재 진행 건만. 완료(C) · 결재반려(R)는 뺀다(2026-12-24 사용자 요청).
+     * 완료라도 아직 작성중인 견적은 한 번 더 넣는다 — 목록을 열 때 결재상태만 먼저 완료로 바뀌므로, 빼면 날인본 보관과 발송 처리를 못 한다
+     */
     @GetMapping("/own")
     public Map<String, Object> own() {
-        List<String> nos = jdbc.queryForList("SELECT seal_no FROM sq_quotes WHERE seal_no IS NOT NULL AND seal_no <> '' ORDER BY id", String.class);
+        List<String> nos = jdbc.queryForList("SELECT seal_no FROM sq_quotes WHERE seal_no IS NOT NULL AND seal_no <> ''"
+                + " AND (COALESCE(seal_status, '') NOT IN ('C', 'R') OR (seal_status = 'C' AND status = 'DRAFT'))"
+                + " GROUP BY seal_no ORDER BY MIN(id)", String.class);
         return Map.of("numbers", nos);
     }
 
@@ -232,14 +237,26 @@ public class SealSyncController {
         return pdfText(data, 3, 12_000);
     }
 
-    /** 보관한 날인 완료본에서 PDF 하나 — PDF 면 그대로, zip 이면 안의 첫 PDF. 없으면 null (글자 읽기 · 원본 미리보기가 같이 쓴다) */
+    /** 보관한 날인 완료본에서 PDF 하나 — PDF 면 그대로, zip 이면 안의 첫 PDF. 없으면 null */
     static byte[] firstPdf(byte[] data) {
+        return pdfOf(data, null);
+    }
+
+    /**
+     * 날인 완료본에서 이 견적의 PDF — zip 이면 이름에 견적번호가 든 파일(복수안은 안마다 한 파일).
+     * 그런 파일이 없으면 첫 PDF. 다만 다른 견적번호(QT…)의 파일이면 남의 안을 보여 주지 않도록 null
+     */
+    static byte[] pdfOf(byte[] data, String quoteNo) {
         if (data == null || data.length < 5) return null;
         if (data[0] != 'P' || data[1] != 'K') return data[0] == '%' && data[1] == 'P' && data[2] == 'D' && data[3] == 'F' ? data : null;
         try (java.util.zip.ZipInputStream zin = new java.util.zip.ZipInputStream(new java.io.ByteArrayInputStream(data), java.nio.charset.Charset.forName("MS949"))) {
+            byte[] first = null;
             for (java.util.zip.ZipEntry e = zin.getNextEntry(); e != null; e = zin.getNextEntry()) {
-                if (!e.isDirectory() && e.getName().toLowerCase().endsWith(".pdf")) return zin.readAllBytes();
+                if (e.isDirectory() || !e.getName().toLowerCase().endsWith(".pdf")) continue;
+                if (quoteNo == null || e.getName().contains(quoteNo)) return zin.readAllBytes();
+                if (first == null && !e.getName().matches(".*QT\\d{8}_\\d+.*")) first = zin.readAllBytes();
             }
+            return first;
         } catch (Exception e) {
             log.warn("seal sync zip not read: {}", e.toString());
         }
@@ -295,12 +312,9 @@ public class SealSyncController {
             quoteId = ((Number) q.get("id")).longValue();
             r.put("quoteNo", q.get("quote_no"));
             boolean changed = !status.equals(String.valueOf(q.get("seal_status")));
-            if (changed) jdbc.update("UPDATE sq_quotes SET seal_status = ? WHERE id = ?", status, quoteId);
+            if (changed) jdbc.update("UPDATE sq_quotes SET seal_status = ? WHERE seal_no = ?", status, no); // 복수안은 같은 번호를 함께 쓴다
             // 날인이 끝났으면 작성중인 견적을 발송으로
-            if (done && "DRAFT".equals(String.valueOf(q.get("status")))) {
-                jdbc.update("UPDATE sq_quotes SET status = 'SENT' WHERE id = ?", quoteId);
-                changed = true;
-            }
+            if (done && jdbc.update("UPDATE sq_quotes SET status = 'SENT' WHERE seal_no = ? AND status = 'DRAFT'", no) > 0) changed = true;
             // 가져온 견적(IM…)의 고객사가 비어 있으면 대장의 사용처로 채운다. 견적자동화에서 만든 견적의 고객사는 건드리지 않는다
             Object curName = q.get("customer_name");
             if (customer != null && String.valueOf(q.get("quote_no")).startsWith("IM") && (curName == null || String.valueOf(curName).isBlank())) {
@@ -309,7 +323,7 @@ public class SealSyncController {
                 changed = true;
             }
             r.put("action", changed ? "UPDATED" : "SAME");
-            r.put("message", changed ? (r.containsKey("customer") ? "고객사를 채웠습니다" : "결재상태를 맞췄습니다") : "바뀐 것이 없습니다");
+            r.put("message", changed ? (r.containsKey("customer") ? "고객사를 입력했습니다" : "결재상태를 갱신했습니다") : "변경된 내용이 없습니다");
         } else if (!done) {
             r.put("action", "SKIPPED");
             r.put("message", "완료 건이 아니어서 가져오지 않았습니다");

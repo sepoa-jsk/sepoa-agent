@@ -33,13 +33,14 @@ import kr.co.sepoasoft.quote.web.advice.ApiException;
 import kr.co.sepoasoft.quote.web.auth.Access;
 import kr.co.sepoasoft.quote.web.auth.Access.Level;
 import kr.co.sepoasoft.quote.web.auth.AccessInterceptor;
+import kr.co.sepoasoft.quote.web.support.Rows;
 
 /**
  * {@code POST /api/quotes/{id}/seal} — 결재요청 창 [전송](2026-11-18 사용자 요청).
  * 전자인장 솔루션 날인요청 인터페이스(날인요청_인터페이스명세서 ver1.1 · ExternalReqSeal/doCreate)로 보내고,
  * 돌려받은 ACCESS_LINK 를 화면에 넘긴다 — 화면은 그 주소로 인장시스템 신청 화면을 연다.
  *
- * <p>multipart/form-data: REQ_SEAL_INFO(JSON, 명세 ver1.4) · seal_001(견적서 PDF, 표지 포함) · attach_001…(견적 첨부파일).
+ * <p>multipart/form-data: REQ_SEAL_INFO(JSON, 명세 ver1.4) · seal_001…(견적서 PDF, 표지 포함 — 복수안이면 안마다 하나) · attach_001…(견적 첨부파일).
  * 화면 값 → 인터페이스 코드: 인감구분 사용인감 U / 법인인감 C · 전자 ELEC / 실물 REAL ·
  * 날인용도 → 용도관리번호(명세서 '용도' 시트) · 인감명 → 인감 관리 번호.
  * 주소 · 회사코드는 설정으로(SEAL_API_URL — 기본은 개발 서버). 요청자 ID 는 SEAL_USER_ID 가 있으면 그 값, 없으면 메일 주소 @ 앞.
@@ -62,7 +63,8 @@ public class SealController {
 
     private final QuoteLoader loader;
     private final QuoteHtml html;
-    private final QuotePdf pdf;
+    private final QuoteBundle bundle; // 복수안 묶음(V48) — 묶인 안을 결재 한 건으로 보낸다(견적서 PDF 는 안마다 따로)
+    private final Rows db;
     private final JdbcTemplate jdbc;
     private final ObjectMapper json;
     private final String url;
@@ -73,7 +75,7 @@ public class SealController {
     private final float sealSize; // 인감 크기(pt) — 좌상단 자리를 잴 때 쓴다
     private final boolean sealObj; // 날인요청 형식 — 기본 ver1.4(SEAL 묶음 · 자동 날인 위치 배열). SEAL_FORMAT=1.0 이면 예전(인감 번호만)
 
-    public SealController(QuoteLoader loader, QuoteHtml html, QuotePdf pdf, JdbcTemplate jdbc, ObjectMapper json,
+    public SealController(QuoteLoader loader, QuoteHtml html, QuoteBundle bundle, Rows db, JdbcTemplate jdbc, ObjectMapper json,
             @Value("${SEAL_API_URL:https://sepoa-seal-sp.sepoa.co.kr/SepoaAPI/ExternalReqSeal/doCreate}") String url,
             @Value("${SEAL_HOUSE_CODE:024}") String houseCode,
             @Value("${SEAL_COMPANY_CODE:1000}") String companyCode,
@@ -86,7 +88,8 @@ public class SealController {
         this.sealObj = !"1.0".equals(format.trim());
         this.loader = loader;
         this.html = html;
-        this.pdf = pdf;
+        this.bundle = bundle;
+        this.db = db;
         this.jdbc = jdbc;
         this.json = json;
         this.url = url;
@@ -103,13 +106,26 @@ public class SealController {
         if (q == null) throw ApiException.notFound();
 
         // 이미 보낸 견적 — 새 신청을 만들지 않고 저장해 둔 신청 화면을 다시 연다(V22, 2026-11-20 사용자 요청)
-        String saved = savedLink(id);
+        //   복수안이면 묶인 안 가운데 하나라도 보냈으면 그 화면이다
+        List<Map<String, Object>> plans = bundle.members(id);
+        List<Long> ids = plans.stream().map(p -> ((Number) p.get("id")).longValue()).toList();
+        String saved = ids.stream().map(this::savedLink).filter(java.util.Objects::nonNull).findFirst().orElse(null);
         if (saved != null) {
             log.info("seal reopen quote={} link={}", id, saved);
             Map<String, Object> out = new LinkedHashMap<>();
             out.put("link", saved);
             out.put("reopened", true);
             return out;
+        }
+
+        String detail = str(b.get("detail"));
+        if (plans.size() > 1) {
+            QuoteBundle.sameCustomer(plans);
+            String problem = QuoteBundleController.detailProblem(db, plans);
+            if (problem != null) {
+                throw new ApiException(HttpStatus.CONFLICT, "BUNDLE_DETAIL", problem + ". 결재요청 창에서 [확인 완료]를 다시 클릭하세요.");
+            }
+            detail = str(savedDetail(ids.get(0)).get("detail")); // 모든 안을 담은 의견 하나 — 안마다 같은 값을 저장해 둔다
         }
 
         String title = need(b, "title", "신청명");
@@ -125,12 +141,14 @@ public class SealController {
                 : me == null || me.email() == null ? "" : me.email().replaceFirst("@.*$", "").toUpperCase(); // 인장시스템 ID 는 대문자(jsk → JSK, 2026-11-18 확인)
         if (reqUser.isBlank()) throw new ApiException(HttpStatus.BAD_REQUEST, "NO_USER", "요청자 ID 를 알 수 없습니다.");
 
-        // 날인서류 — 견적서 PDF(표지 포함). 서류명에 .pdf 가 없으면 붙인다
-        String pdfName = docName.toLowerCase().endsWith(".pdf") ? docName : docName + ".pdf";
-        byte[] pdfBytes = pdf.toPdf(html.render(q, html.settings(), html.masters(q, null), true));
+        // 날인서류 — 견적서 PDF(표지 포함). 복수안이면 안마다 한 파일씩 올린다(2026-12-24 사용자 요청)
+        List<String> pdfNames = plans.size() > 1 ? java.util.stream.IntStream.range(0, plans.size()).mapToObj(i -> docName(i, plans.get(i))).toList()
+                : List.of(docName.toLowerCase().endsWith(".pdf") ? docName : docName + ".pdf"); // 서류명에 .pdf 가 없으면 붙인다
+        List<byte[]> pdfs = plans.stream().map(bundle::renderOne).toList();
 
-        // 첨부파일 — 견적에 올린 첨부(ATTACH). 표가 없거나 구분 칸이 없으면 있는 만큼
-        List<Map<String, Object>> files = attachments(id);
+        // 첨부파일 — 견적에 올린 첨부(ATTACH). 표가 없거나 구분 칸이 없으면 있는 만큼. 복수안이면 모든 안의 첨부
+        List<Map<String, Object>> files = new ArrayList<>();
+        for (Long p : ids) files.addAll(attachments(p));
 
         Map<String, Object> info = new LinkedHashMap<>();
         info.put("HOUSE_CODE", houseCode);
@@ -142,31 +160,35 @@ public class SealController {
         info.put("UM_NUMBER", useNo);
         info.put("SUBMISSION_PLACE", submitTo);
         info.put("EXPLANATION", text(str(b.get("note"))));
-        info.put("DETAILED_EXPLANATION", str(b.get("detail")));
-        Map<String, Object> seal = new LinkedHashMap<>();
-        seal.put("SEAL_SUBJECT", docName.replaceFirst("(?i)\\.pdf$", ""));
+        info.put("DETAILED_EXPLANATION", detail);
         // ver1.3~ — 인감 관리 번호는 SEAL 객체 안으로 옮겨졌다.
         //   자동 날인 위치(AUTO_SEAL_POSITION) — 견적서 PDF 의 대표이사 이름 바로 오른쪽(2026-11-20 사용자 요청).
         //   ver1.4(2026-11-22): 위치는 배열 [{PAGE, X, Y}], X · Y 는 인감 좌상단의 쪽 대비 % 좌표.
         //   하위 항목(PAGE · X · Y)은 모두 있어야 해서, 자리를 못 찾으면 위치 없이 보낸다
-        if (sealObj) {
-            Map<String, Object> sealInfo = new LinkedHashMap<>();
-            sealInfo.put("SEAL_MANAGER_NUMBER", sealNo);
-            Map<String, String> pos = SealPosition.find(pdfBytes, str(html.settings().getOrDefault("supplier_ceo", "이 희 림")), posUnit, sealSize);
-            if (pos != null) sealInfo.put("AUTO_SEAL_POSITION", List.of(pos));
-            log.info("seal position quote={} pos={}", id, pos);
-            seal.put("SEAL", sealInfo);
-        } else {
-            seal.put("SEAL_MANAGER_NUMBER", sealNo);
+        List<Map<String, Object>> sealList = new ArrayList<>();
+        for (int i = 0; i < pdfs.size(); i++) {
+            Map<String, Object> seal = new LinkedHashMap<>();
+            seal.put("SEAL_SUBJECT", pdfNames.get(i).replaceFirst("(?i)\\.pdf$", ""));
+            if (sealObj) {
+                Map<String, Object> sealInfo = new LinkedHashMap<>();
+                sealInfo.put("SEAL_MANAGER_NUMBER", sealNo);
+                Map<String, String> pos = SealPosition.find(pdfs.get(i), str(html.settings().getOrDefault("supplier_ceo", "이 희 림")), posUnit, sealSize);
+                if (pos != null) sealInfo.put("AUTO_SEAL_POSITION", List.of(pos));
+                log.info("seal position quote={} pos={}", ids.get(i), pos);
+                seal.put("SEAL", sealInfo);
+            } else {
+                seal.put("SEAL_MANAGER_NUMBER", sealNo);
+            }
+            seal.put("FILE", Map.of("SRC_FILE_NAME", pdfNames.get(i), "FILE_KEY", key("seal", i + 1)));
+            sealList.add(seal);
         }
-        seal.put("FILE", Map.of("SRC_FILE_NAME", pdfName, "FILE_KEY", "seal_001"));
         List<Map<String, Object>> attachMeta = new ArrayList<>();
         for (int i = 0; i < files.size(); i++) {
             attachMeta.add(Map.of("SRC_FILE_NAME", String.valueOf(files.get(i).get("file_name")), "FILE_KEY", key("attach", i + 1)));
         }
         Map<String, Object> request = new LinkedHashMap<>();
         request.put("REQ_SEAL_INFO", info);
-        request.put("SEAL_LIST", List.of(seal));
+        request.put("SEAL_LIST", sealList);
         if (!attachMeta.isEmpty()) request.put("ATTACH_FILES", attachMeta);
 
         Multipart mp = new Multipart();
@@ -176,13 +198,13 @@ public class SealController {
             // 보낸 내용 확인용(2026-11-20) — 상세설명 HTML 은 길어서 빼고 남긴다
             Map<String, Object> shown = new LinkedHashMap<>(request);
             Map<String, Object> shownInfo = new LinkedHashMap<>(info);
-            shownInfo.put("DETAILED_EXPLANATION", "(" + str(b.get("detail")).length() + "자)");
+            shownInfo.put("DETAILED_EXPLANATION", "(" + detail.length() + "자)");
             shown.put("REQ_SEAL_INFO", shownInfo);
             log.info("seal request json quote={} {}", id, json.writeValueAsString(shown));
         } catch (Exception e) {
             throw new ApiException(HttpStatus.INTERNAL_SERVER_ERROR, "SEAL_JSON", "날인요청 내용을 만들지 못했습니다.");
         }
-        mp.file("seal_001", pdfName, pdfBytes);
+        for (int i = 0; i < pdfs.size(); i++) mp.file(key("seal", i + 1), pdfNames.get(i), pdfs.get(i));
         for (int i = 0; i < files.size(); i++) {
             mp.file(key("attach", i + 1), String.valueOf(files.get(i).get("file_name")), (byte[]) files.get(i).get("data"));
         }
@@ -239,13 +261,13 @@ public class SealController {
         }
         log.info("seal request ok quote={} no={} link={}", id, docNo, link);
         try {
-            jdbc.update("UPDATE sq_quotes SET seal_link = ? WHERE id = ?", link, id);
+            for (Long p : ids) jdbc.update("UPDATE sq_quotes SET seal_link = ? WHERE id = ?", link, p); // 묶인 안 모두 같은 신청
         } catch (Exception e) {
             log.warn("seal link not saved quote={} (V22 칸 확인): {}", id, e.getMessage()); // 칸이 없어도 신청 화면은 연다
         }
         if (!docNo.isBlank()) {
             try {
-                jdbc.update("UPDATE sq_quotes SET seal_no = ? WHERE id = ?", docNo, id);
+                for (Long p : ids) jdbc.update("UPDATE sq_quotes SET seal_no = ? WHERE id = ?", docNo, p);
             } catch (Exception e) {
                 log.warn("seal no not saved quote={} no={} (V23 칸 확인): {}", id, docNo, e.getMessage());
             }
@@ -258,10 +280,20 @@ public class SealController {
         return out;
     }
 
+    static final Map<String, String> SOLUTION_NAME = Map.of("PROCURE", "전자구매", "SEAL", "전자인장", "EXPENSE", "경비관리");
+
+    // 복수안 날인서류 이름 — '1안 온프레미스 일시불 견적서_고객사 전자구매_QT….pdf'. 이름만 보고 어느 안인지 알 수 있게 안 이름을 앞에 둔다(2026-12-24).
+    //   견적번호는 날인 완료본(zip)에서 안별 파일을 찾는 데 쓴다(SealSyncController.pdfOf). 한 건짜리 이름은 화면(seal-report.js docName)이 같은 모양으로 만든다
+    static String docName(int index, Map<String, Object> q) {
+        String about = (str(q.get("customer_name")) + " " + SOLUTION_NAME.getOrDefault(str(q.get("solution")), "")).trim();
+        return (QuoteBundle.label(index, q) + " 견적서_" + about + "_" + q.get("quote_no") + ".pdf").replaceAll("[\\\\/:*?\"<>|]", "");
+    }
+
     // 상세설명 — [상세설명] 팝업에서 고쳐 저장한 값(V21 sq_quotes.seal_detail, 2026-11-20 사용자 요청). 칸이 없는 DB 면 빈 값.
     //   JSON 으로 담는다: detail(상세설명 HTML) · sealKind(인감/증명 구분) · docSeal(인감명) · medium(전자/실물) · cost(투입형태 · 공수)
     //   예전에 HTML 만 담긴 값은 detail 로 읽는다
-    static final List<String> DETAIL_KEYS = List.of("detail", "sealKind", "docSeal", "medium", "cost");
+    static final List<String> DETAIL_KEYS = List.of("detail", "sealKind", "docSeal", "medium", "cost",
+            "amounts", "bundle"); // 저장할 때의 견적 금액 · 묶인 견적 id(안 순서) — 결재에 올리기 전에 지금 견적 · 지금 묶음과 맞는지 본다
 
     @GetMapping("/detail")
     public Map<String, Object> detail(@PathVariable long id) {
@@ -355,10 +387,11 @@ public class SealController {
     @GetMapping("/original")
     public ResponseEntity<byte[]> original(@PathVariable long id) {
         List<Map<String, Object>> kept = jdbc.queryForList(
-                "SELECT file_name, data FROM sq_quote_files WHERE quote_id = ? AND kind = 'SEALED' ORDER BY id DESC LIMIT 1", id);
+                "SELECT file_name, data FROM sq_quote_files WHERE kind = 'SEALED' AND (quote_id = ?"
+                        + " OR quote_id IN (SELECT id FROM sq_quotes WHERE seal_no = ?)) ORDER BY id DESC LIMIT 1", id, savedColumn(id, "seal_no")); // 복수안은 완료본을 한 견적에만 보관한다
         if (kept.isEmpty()) throw new ApiException(HttpStatus.NOT_FOUND, "NO_ORIGINAL", "보관된 원본 견적서가 없습니다.");
-        byte[] pdf = SealSyncController.firstPdf((byte[]) kept.get(0).get("data"));
-        if (pdf == null) throw new ApiException(HttpStatus.NOT_FOUND, "NO_ORIGINAL_PDF", "보관된 파일에 PDF 가 없어 미리보기를 할 수 없습니다. 날인문서 내려받기로 확인하세요.");
+        byte[] pdf = SealSyncController.pdfOf((byte[]) kept.get(0).get("data"), savedColumn(id, "quote_no"));
+        if (pdf == null) throw new ApiException(HttpStatus.NOT_FOUND, "NO_ORIGINAL_PDF", "보관된 파일에서 이 견적의 PDF 를 찾지 못했습니다. 날인문서 내려받기로 확인하세요.");
         String name = String.valueOf(kept.get(0).get("file_name")).replaceFirst("(?i)\\.zip$", ".pdf");
         return ResponseEntity.ok()
                 .header("Content-Type", "application/pdf")
@@ -378,7 +411,7 @@ public class SealController {
         //   — 인장시스템에 닿지 않아도 받을 수 있다. 없으면 아래에서 인장시스템에 묻는다
         try {
             List<Map<String, Object>> kept = jdbc.queryForList(
-                    "SELECT file_name, content_type, data FROM sq_quote_files WHERE quote_id = ? AND kind = 'SEALED' ORDER BY id DESC LIMIT 1", id);
+                    "SELECT file_name, content_type, data FROM sq_quote_files WHERE quote_id IN (SELECT id FROM sq_quotes WHERE seal_no = ?) AND kind = 'SEALED' ORDER BY id DESC LIMIT 1", no); // 복수안은 완료본을 한 견적에만 보관한다
             if (!kept.isEmpty() && kept.get(0).get("data") instanceof byte[] data && data.length > 0) {
                 String keptName = String.valueOf(kept.get(0).get("file_name"));
                 boolean keptZip = data.length > 1 && data[0] == 'P' && data[1] == 'K';
@@ -469,7 +502,7 @@ public class SealController {
             }
             if (!now.equals(savedColumn(id, "seal_status"))) {
                 try {
-                    jdbc.update("UPDATE sq_quotes SET seal_status = ? WHERE id = ?", now, id);
+                    jdbc.update("UPDATE sq_quotes SET seal_status = ? WHERE seal_no = ?", now, no); // 복수안은 같은 번호를 함께 쓴다
                 } catch (Exception e) {
                     log.warn("seal status not saved quote={} (V24 칸 확인): {}", id, e.getMessage());
                 }
@@ -528,7 +561,7 @@ public class SealController {
 
     private static String code(Map<String, String> map, String v, String label, String allowed) {
         String c = map.get(v);
-        if (c == null) throw new ApiException(HttpStatus.BAD_REQUEST, "BAD_VALUE", label + "을(를) 목록에서 고르세요" + (allowed == null ? "." : " (" + allowed + ")."));
+        if (c == null) throw new ApiException(HttpStatus.BAD_REQUEST, "BAD_VALUE", label + "을(를) 목록에서 선택하세요" + (allowed == null ? "." : " (" + allowed + ")."));
         return c;
     }
 

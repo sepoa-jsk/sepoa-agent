@@ -7,7 +7,9 @@
 //   관리자는 전체를, 일반 사용자는 처음에 본인이 작성한 견적만 본다(담당자 = 본인). 필터에서 담당자를 '전체'로 바꾸면 모두 본다
 import { api } from '../api.js';
 import { h, won, toast, clear, debounce, resizableColumns, confirmModal, openModal } from '../ui.js';
-import { reviseQuote, downloadSealDoc } from './quote/quote-actions.js';
+import { reviseQuote, downloadSealDoc, reopenSeal } from './quote/quote-actions.js';
+import { openBundle } from './quote/bundle.js';
+import { requestSeal } from './quote/seal-request.js';
 import { clearNewQuote } from './quote/wizard/index.js';
 import { store } from '../app.js';
 
@@ -20,7 +22,7 @@ const DEP = { ONPREM_LUMP: '온프레미스 일시불', ONPREM_INSTALL: '온프�
 const purposeOf = (memo) => (String(memo || '').match(/\[견적용도\]\s*(.+)/) || [])[1] || '';
 // 칸 너비 고정 — 한 칸(고객사)이 남는 폭을 다 먹지 않게. 선택 칸 60px
 const COLS = [
-  ['선택', 60], ['고객사', 200], ['견적용도', 340], ['견적일자', 100], ['견적번호', 160], ['차수', 60], ['솔루션', 100], ['구축형태', 140],
+  ['선택', 60], ['고객사', 200], ['견적용도', 340], ['견적일자', 100], ['견적번호', 160], ['차수', 80], ['솔루션', 100], ['구축형태', 140],
   ['공급가액', 130], ['부가세', 110], ['합계금액', 130], ['월사용료', 120], ['상태', 80], ['날인신청번호', 150], ['결재상태', 110], ['날인문서', 90], ['작성자', 90],
 ];
 // 인장시스템 결재상태(SM_STATUS) 이름 — 명세 ver1.3 '날인신청 상태코드'
@@ -142,6 +144,8 @@ export async function renderList(root) {
       h('button', { class: 'ss-btn ss-btn--save', onclick: () => { clearNewQuote(); location.hash = '#/quotes/new'; } }, '신규'),
       h('button', { class: 'ss-btn ss-btn--save', onclick: onEdit }, '수정'),
       h('button', { class: 'ss-btn ss-btn--save', onclick: onRevise }, '차수 추가'),
+      h('button', { class: 'ss-btn ss-btn--save', onclick: onBundle }, '복수안 구성'), // 복수안(V48, 2026-12-22)
+      h('button', { class: 'ss-btn ss-btn--save', onclick: onSeal }, '결재요청'), // 여러 건을 고르면 결재 한 건으로(2026-12-24)
       // 인장 동기화 — 전자인장시스템 데이터 가져오기(오픈 전 1회성, 관리자만. 2026-12-19 사용자 요청)
       me.role === 'ADMIN' ? h('button', { class: 'ss-btn ss-btn--secondary', onclick: openSealSync }, '인장 동기화') : null,
       h('button', { class: 'ss-btn ss-btn--save', onclick: onDelete }, '삭제'))));
@@ -197,7 +201,7 @@ export async function renderList(root) {
       chips.appendChild(h('span', { class: 'ss-chip' }, label,
         h('span', { style: 'cursor:pointer', title: '제거', html: '&times;', onclick: () => { off(); state.page = 1; load(); } })));
     }
-    chips.appendChild(h('span', { style: 'cursor:pointer', title: '전체 지우기', html: '&#9003;', onclick: () => {
+    chips.appendChild(h('span', { style: 'cursor:pointer', title: '전체 해제', html: '&#9003;', onclick: () => {
       Object.assign(state, { q: '', customer: '', quoteNo: '', status: '', owner: '', dep: '', from: '', to: '' });
       searchInput.value = ''; syncInputs();
       state.page = 1;
@@ -244,7 +248,7 @@ export async function renderList(root) {
           h('td', { class: 'ss-cell--left', title: purpose }, purpose),
           h('td', { class: 'ss-cell--date' }, ymd(q.quote_date)),
           h('td', { class: 'ss-cell--link' }, h('a', { href: `#/quotes/${q.id}` }, q.quote_no)),
-          h('td', {}, `${q.revision || 1}차`),
+          h('td', {}, `${q.revision || 1}차${q.bundle_id ? ` / ${q.bundle_no}안` : ''}`), // 복수안으로 묶인 견적은 안 번호도
           h('td', {}, store.solutionName(q.solution) || q.solution || ''),
           h('td', {}, DEP[q.deployment] || q.deployment || ''),
           h('td', { class: 'ss-cell--amount' }, won(q.supply_amount)),
@@ -279,13 +283,13 @@ export async function renderList(root) {
   }
 
   // 인장 동기화 창 — 날인신청번호(SM…)를 넣으면 한 건씩 인장시스템에서 읽어 온다(목록 조회가 없어 번호를 받아야 한다).
-  //   번호를 비우면 견적자동화에서 보낸 건의 결재상태만 맞춘다. 10건씩 나눠 보내며 줄마다 결과를 보인다. 다시 돌려도 같은 결과
+  //   번호를 비우면 임시저장 · 결재 진행 건의 결재상태만 맞춘다(완료 · 결재반려 제외, 2026-12-24). 10건씩 나눠 보내며 줄마다 결과를 보인다. 다시 돌려도 같은 결과
   function openSealSync() {
-    const ACTION = { CREATED: '가져옴', UPDATED: '상태 맞춤', SAME: '변동 없음', SKIPPED: '건너뜀', NOT_FOUND: '없는 번호', ERROR: '오류' };
+    const ACTION = { CREATED: '가져옴', UPDATED: '상태 갱신', SAME: '변동 없음', SKIPPED: '제외', NOT_FOUND: '미등록 번호', ERROR: '오류' };
     const input = h('textarea', { class: 'ss-input', rows: 6, style: 'width:100%;height:auto;padding:8px;font-family:inherit;line-height:1.6',
-      placeholder: '한 줄에 한 건 — 날인신청번호 다음에 사용처(고객사)를 적습니다\n예) SMR25021200116  CJ올리브네트웍스\n    SM261202000003' });
+      placeholder: '한 줄에 한 건 — 날인신청번호 다음에 사용처(고객사)를 입력합니다\n예) SMR25021200116  CJ올리브네트웍스\n    SM261202000003' });
     const note = h('div', { style: 'margin:8px 0;font-size:12px;color:#667085;line-height:1.7' },
-      '번호를 비워 두면 견적자동화에서 결재요청한 건의 결재상태만 맞춥니다. 번호를 넣으면 인장시스템의 완료 건(날인용도 견적서)을 견적 목록으로 가져오고 날인 완료본을 첨부로 보관합니다. 번호 뒤에 통합관리대장의 사용처를 적으면 고객사로 넣고, 고객사 마스터에 없으면 등록합니다.');
+      '번호를 입력하지 않으면 임시저장 · 결재 진행 건의 결재상태만 갱신합니다(완료 · 결재반려 건은 제외). 번호를 입력하면 인장시스템의 완료 건(날인용도 견적서)을 견적 목록으로 가져오고 날인 완료본을 첨부로 보관합니다. 번호 뒤에 통합관리대장의 사용처를 입력하면 고객사로 등록하고, 고객사 마스터에 없으면 등록합니다.');
     const prog = h('div', { style: 'margin-top:8px;font-size:13px;font-weight:600' });
     const rows = h('tbody');
     const result = h('div', { class: 'ss-gridwrap', style: 'margin-top:8px;max-height:280px;overflow:auto;display:none' },
@@ -313,7 +317,7 @@ export async function renderList(root) {
       runBtn.disabled = true; input.disabled = true;
       try {
         if (!nos.length) nos = (await api.sealSyncOwn()).numbers || [];
-        if (!nos.length) { prog.textContent = '결재요청한 견적이 없습니다.'; return; }
+        if (!nos.length) { prog.textContent = '동기화할 임시저장 · 결재 진행 건이 없습니다.'; return; }
         clear(rows); result.style.display = '';
         const count = {};
         const fills = []; // 가져온 견적(IM…) — 끝난 뒤 견적서를 읽어 금액 · 솔루션을 채운다
@@ -348,7 +352,7 @@ export async function renderList(root) {
             noteTd.style.color = '#D92D20';
           }
         }
-        prog.textContent = `끝났습니다 — 전체 ${nos.length}건: ` + Object.entries(count).map(([k, n]) => `${ACTION[k] || k} ${n}`).join(' · ')
+        prog.textContent = `완료했습니다 — 전체 ${nos.length}건: ` + Object.entries(count).map(([k, n]) => `${ACTION[k] || k} ${n}`).join(' · ')
           + (fills.length ? ` / 견적서 읽기 ${filled} / ${fills.length}` : '');
         load();
       } catch (err) {
@@ -427,6 +431,26 @@ export async function renderList(root) {
     if (picked.size !== 1) return toast(picked.size ? '차수 추가는 한 건만 선택하세요.' : '차수를 추가할 견적을 선택하세요.', 'err');
     const q = quotes.find((x) => x.id === [...picked][0]);
     if (q) reviseQuote(q);
+  }
+
+  // 안 묶기 — 고른 견적을 고른 순서대로 1안 · 2안 …으로 묶는다. 한 건만 골라도 창에서 더할 수 있다
+  function onBundle() {
+    if (!picked.size) return toast('복수안으로 구성할 견적을 선택하세요.', 'err');
+    openBundle([...picked].map((id) => quotes.find((q) => q.id === id)).filter(Boolean), () => load());
+  }
+
+  // 결재요청 — 고른 견적을 고른 순서대로 1안 · 2안 …으로 해서 결재 한 건으로 올린다. 이미 보낸 견적이면 그 신청 화면을 다시 연다
+  async function onSeal(e) {
+    if (!picked.size) return toast('결재요청할 견적을 선택하세요.', 'err');
+    const list = [...picked].map((id) => quotes.find((q) => q.id === id)).filter(Boolean);
+    const sent = list.filter((q) => q.seal_no);
+    if (sent.length) {
+      if (sent.length === list.length && list.every((q) => q.seal_no === list[0].seal_no)) return reopenSeal(list[0].id);
+      return toast(`이미 결재요청한 견적이 있습니다: ${sent.map((q) => `${q.quote_no} (${q.seal_no})`).join(', ')}`, 'err');
+    }
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    try { await requestSeal(list.map((q) => q.id), () => load()); } finally { btn.disabled = false; }
   }
 
   async function onDelete() {

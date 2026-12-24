@@ -16,6 +16,7 @@
 //      상세 ↔ 수정을 오갈 때 보던 단계를 이어서 연다(sessionStorage).
 import { api as http } from '../../../api.js';
 import { copyQuote, reviseQuote, viewQuote, deleteQuote, downloadQuote, mailQuote } from '../quote-actions.js';
+import { amountText, downloadBundle, openBundle, viewBundle } from '../bundle.js';
 import { h, toast, clear, confirmModal, loading } from '../../../ui.js';
 import { store } from '../../../app.js';
 import { setPage } from '../../../layout/gnb.js';
@@ -24,7 +25,7 @@ import { renderStep2, validateStep2, resetTemplateCache } from './step2-type.js'
 import { renderStep3, openPreview, BAND_LINE_RE, configMissing, svcFeeMissing, priceMissingRows, zeroBlocks, focusZero, sortLaborByRole } from './step3-config.js';
 import { openQuotePicker } from './quote-picker.js';
 import { renderStep4 } from './step4-labor.js';
-import { reviewActions, quotePayload } from './step5-review.js';
+import { localChecks, reviewActions, quotePayload } from './step5-review.js';
 
 const DRAFT_KEY = 'sq.wizard.draft.v1';
 const OPEN_STEP_KEY = 'sq.wizard.openStep'; // 상세 ↔ 수정 전환 때 이어서 열 단계
@@ -178,6 +179,9 @@ function fromQuote(q, tpl, tplConds) {
   return st;
 }
 
+// 저장된 견적을 작성 화면과 같은 규칙으로 검사한다 — 목록 [결재요청](seal-request.js). 막아야 할 문장만
+export const sealErrors = (q) => localChecks(fromQuote(q)).filter((c) => c.level === 'ERROR').map((c) => c.msg);
+
 function loadDraft() {
   try {
     const raw = localStorage.getItem(DRAFT_KEY);
@@ -289,7 +293,32 @@ export async function renderWizard(root, opts = {}) {
       } catch (err) { toast(err.message, 'err'); return false; }
     },
     statusSelect: () => statusSelect(),
+    bundled: () => plans.length > 1, // 복수안으로 묶인 견적인가(V48)
   };
+
+  // 복수안(V48, 2026-12-22 사용자 요청) — 묶인 안 목록. 두 개 이상이면 단계 탭 아래에 안 줄을 보이고, 견적서 보기 · PDF 는 합본으로 연다
+  let plans = [];
+  async function loadPlans() {
+    if (!state.quoteId || state.imported) return;
+    try { plans = (await http.quoteBundle(state.quoteId)).members || []; } catch { return; /* 묶음을 못 읽어도 견적은 쓴다 */ }
+    if (root.isConnected) paintPlans();
+  }
+  function setPlans(members) { plans = members; paintPlans(); }
+  function paintPlans() {
+    paintTitle();
+    const slot = document.getElementById('wiz-plans');
+    if (!slot) return;
+    if (plans.length < 2) { slot.replaceChildren(); return; }
+    const btn = (label, onclick) => h('button', { type: 'button', class: 'ss-btn ss-btn--secondary', style: 'height:28px;padding:0 10px;font-size:12px', onclick }, label);
+    slot.replaceChildren(h('div', { style: 'display:flex;flex-wrap:wrap;align-items:center;gap:6px 18px;margin:0 0 12px;padding:8px 12px;border:1px solid var(--ss-bd,#DFE1E6);border-radius:3px;background:#F8FAFC;font-size:13px' },
+      h('b', {}, '복수안 견적'),
+      ...plans.map((p) => (p.id === state.quoteId
+        ? h('span', { title: amountText(p), style: 'font-weight:600' }, `${p.label} (현재 견적)`)
+        : h('a', { href: `#/quotes/${p.id}`, title: amountText(p) }, `${p.label} ${p.quote_no}`))),
+      h('span', { style: 'margin-left:auto;display:inline-flex;gap:4px' },
+        btn('통합 견적서 미리보기', () => viewBundle(state.quoteId)),
+        btn('복수안 변경', () => openBundle([{ id: state.quoteId, bundle_id: 1, customer_name: state.basic.customer_name }], setPlans)))));
+  }
 
   // 상태 선택 상자 — data-keep 이라 상세(읽기 전용)에서도 잠그지 않는다
   function statusSelect(attrs = {}) {
@@ -338,7 +367,7 @@ export async function renderWizard(root, opts = {}) {
       // 저장 전에 담아 둔 첨부 · 고객 전달 파일을 이제 올린다(2026-11-03)
       const nFiles = await uploadPendingFiles(state);
       persist(); paintFooterState(); paintTitle();
-      toast(`견적 ${quote.quote_no} 을(를) 작성중으로 임시저장했습니다.${nFiles ? ` 파일 ${nFiles}개도 올렸습니다.` : ''}`, 'ok');
+      toast(`견적 ${quote.quote_no} 을(를) 작성중으로 임시저장했습니다.${nFiles ? ` 파일 ${nFiles}개도 등록했습니다.` : ''}`, 'ok');
       if ((nFiles && state.step === 2) || (sorted && state.step === 3)) paint(); // 파일 목록 · 역할 순서 정렬을 화면에
     } catch (err) {
       toast(err.message, 'err');
@@ -357,8 +386,8 @@ export async function renderWizard(root, opts = {}) {
     openQuotePicker({ currentId: state.quoteId, onPick: async ({ quote }) => {
       if (state.blocks.length) {
         const ok = await confirmModal({ title: '견적서 불러오기',
-          message: `지금 작성한 구성 · 인력 · 견적조건 · 특별DC 를 ${quote.quote_no} 견적 내용으로 바꿉니다. 기본정보(수신처 등)는 그대로 둡니다.`,
-          okLabel: '바꾸기' });
+          message: `현재 작성한 구성 · 인력 · 견적조건 · 특별DC 를 ${quote.quote_no} 견적 내용으로 변경합니다. 기본정보(수신처 등)는 유지됩니다.`,
+          okLabel: '변경' });
         if (!ok) return;
       }
       let tpl = null;
@@ -419,9 +448,10 @@ export async function renderWizard(root, opts = {}) {
         { label: '수정', onClick: () => switchTo(`#/quotes/${state.quoteId}/edit`) },
         { label: '차수 추가', onClick: () => reviseQuote(q) },
         { label: '복사', onClick: () => copyQuote(q) },
+        { label: '복수안 구성', onClick: () => openBundle([{ ...q, bundle_id: plans.length > 1 ? 1 : null, customer_name: state.basic.customer_name }], setPlans) },
         { label: '삭제', kind: 'delete', onClick: () => deleteQuote(q) },
-        { label: '견적서 보기', kind: 'secondary', gap: true, onClick: () => viewQuote(q) },
-        { label: 'PDF', kind: 'secondary', onClick: () => downloadQuote(q, 'pdf') },
+        { label: '견적서 보기', kind: 'secondary', gap: true, onClick: () => (plans.length > 1 ? viewBundle(q.id) : viewQuote(q)) },
+        { label: 'PDF', kind: 'secondary', onClick: () => (plans.length > 1 ? downloadBundle(q.id) : downloadQuote(q, 'pdf')) },
         { label: 'Excel', kind: 'secondary', onClick: () => downloadQuote(q, 'excel') },
         { label: '목록', gap: true, onClick: () => { location.hash = '#/quotes'; } },
         // 이전 · 다음은 두지 않는다 — 단계 이동은 단계 탭을 누른다(2026-10-31 사용자 요청)
@@ -454,14 +484,14 @@ export async function renderWizard(root, opts = {}) {
     });
   }
 
-  // 단계 — 누르면 그 단계로 간다. 단계 사이 › · 이름 아래 짧은 상태(완료 · 작성 중) · 마우스를 올리면 바탕이 깔린다(2026-11-03).
+  // 단계 — 누르면 그 단계로 간다. 단계 사이 › · 이름 아래 짧은 상태(완료 · 작성중 · 조회) · 마우스를 올리면 바탕이 깔린다(2026-11-03).
   // 키보드(Tab → Enter)로도 옮길 수 있다
   function stepsBar() {
     const items = [];
     STEPS.forEach((s, i) => {
       const done = s.n < state.step, on = s.n === state.step;
       const cls = done ? 'done' : on ? 'on' : '';
-      const cap = on ? (readOnly ? '보는 중' : '작성 중') : done ? '완료' : '';
+      const cap = on ? (readOnly ? '조회' : '작성중') : done ? '완료' : '';
       const go = () => { if (!on) api.go(s.n); };
       if (i) items.push(h('span', { class: 'steps__arrow', 'aria-hidden': 'true' }, '›'));
       items.push(h('div', { class: cls, role: 'button', tabindex: on ? '-1' : '0', title: on ? `${s.n}단계 — ${s.label}` : `${s.n}단계 ${s.label}(으)로 이동`,
@@ -534,7 +564,7 @@ export async function renderWizard(root, opts = {}) {
   let converting = false;
   async function reconvert() {
     if (converting) return;
-    const ok = await confirmModal({ title: '구성 다시 변환', message: '지금의 견적 구성을 지우고 원본 견적서에서 다시 읽습니다. 계속할까요?', okLabel: '다시 변환', danger: true });
+    const ok = await confirmModal({ title: '구성 다시 변환', message: '현재 견적 구성을 삭제하고 원본 견적서에서 다시 읽습니다. 계속할까요?', okLabel: '다시 변환', danger: true });
     if (!ok) return;
     converting = true;
     toast('원본 견적서를 다시 읽는 중입니다. 수십 초 걸립니다.', 'ok');
@@ -570,7 +600,7 @@ export async function renderWizard(root, opts = {}) {
     }
     return h('div', { class: 'card', id: 'wiz-original', style: 'margin-top:16px' },
       h('div', { class: 'card-h' }, h('h2', {}, '원본 견적서'),
-        h('span', { class: 'page-sub' }, '인장시스템에서 가져온 견적 — 구성은 AI 가 원본에서 읽은 값입니다. 원본과 견주어 확인하세요')),
+        h('span', { class: 'page-sub' }, '인장시스템에서 가져온 견적 — 구성은 AI 가 원본에서 읽은 값입니다. 원본과 비교하여 확인하세요')),
       h('div', { style: 'padding:12px 16px 16px;font-size:13px;line-height:1.8' },
         note.done ? h('div', { style: 'color:#64748B' }, `구성 변환: ${note.done}`) : null,
         ...note.warnings.map((w) => h('div', { style: 'color:var(--danger)' }, '확인 필요 — ' + w)),
@@ -580,6 +610,7 @@ export async function renderWizard(root, opts = {}) {
   function paint() {
     clear(root);
     root.appendChild(stepsBar());
+    root.appendChild(h('div', { id: 'wiz-plans' }));
     if (state.step >= 3) root.appendChild(basicBar());
     const body = h('div', {});
     root.appendChild(body);
@@ -591,6 +622,7 @@ export async function renderWizard(root, opts = {}) {
 
     STEPS[state.step - 1].render(body, state, api);
     decorateHeads(body); // 구획 제목 앞 아이콘 — 단계 화면이 나중에 다시 그려도 붙는다
+    if (plans.length > 1) paintPlans();
     // 결재요청 · 내려받기 버튼을 모든 단계에서 같은 자리에 얹는다(예전 5단계 화면이 하던 일).
     // 단계마다 버튼이 달라지지 않게(2026-11-03 사용자 요청). 아직 못 하는 상태면 누를 때 알린다(결재요청 검사 · 저장 전 내려받기 꺼짐)
     if (!readOnly) api.setTopActions(reviewActions(state, api));
@@ -613,6 +645,7 @@ export async function renderWizard(root, opts = {}) {
   }
 
   paint();
+  loadPlans();
 }
 
 // 단계별 전진 조건. 통과 못 하면 메시지를 돌려준다.

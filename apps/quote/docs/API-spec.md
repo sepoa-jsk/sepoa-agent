@@ -124,6 +124,10 @@ J5 에서는 2번(Google) 을 **자리만** 만든다(검증은 J8). 3·4·5 는
 | 30 | `PATCH /api/quotes/:id/status` | 로그인 | `{status}` DRAFT/SENT/WON/LOST | `{"ok":true,"status":".."}` | 400 `INVALID_STATUS` · 404 | ○ |
 | 31 | `DELETE /api/quotes/:id` | 로그인 | — | `{"ok":true}` | 404 | ○ |
 | 32 | `GET /api/quotes/:id/excel` | 로그인 | — | xlsx 파일 | 404 | ○ ※ J7 |
+| 33-1 | `GET /api/quotes/:id/bundle` | 로그인 | 복수안 묶음(V48) — 묶인 안 목록, 없으면 자기 하나 | `{members:[…]}` | 404 | Java 전용 |
+| 33-2 | `PUT /api/quotes/:id/bundle` | 로그인 | `{ids:[…]}` 안 순서대로 묶기, 1건 이하면 해제 | `{members:[…]}` | 400 · 404 · 409 · 503 | Java 전용 |
+| 33-4 | `POST /api/quotes/:id/bundle/check` | 로그인 | `{ids:[…]}` 묶을 수 있는지만 본다(저장 안 함) | `{"ok":true}` | 33-2 와 같음 | Java 전용 |
+| 33-3 | `GET /api/quotes/:id/bundle/pdf` | 로그인 | 묶인 안을 합친 PDF | pdf 파일 | 404 · 409 | Java 전용 |
 | 33 | `GET /api/quotes/:id/pdf` | 로그인 | `?cover=0` 표지 생략 | pdf 파일 | 404 | ○ ※ J7 |
 
 ### 2-7. 설정 `/api/settings` (2)
