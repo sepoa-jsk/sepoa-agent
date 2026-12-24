@@ -33,7 +33,7 @@ export function maintPatchOf(r, cur = {}, picked = '') {
       patch.maint_from = ymd(from); patch.maint_to = ymd(to);
       applied.push(['유지보수 기간', `${patch.maint_from} ~ ${patch.maint_to} (전년도 종료 ${r.maintTo} 다음 날부터 1년)`]);
     }
-    notes.push('인상률은 읽지 않습니다. 필요하면 기본정보에서 넣으세요.');
+    notes.push('인상률은 읽지 않습니다. 필요하면 기본정보에서 입력하세요.');
   } else {
     patch.maint_basis = 'MANUAL';
     applied.push(['금액 기준', '직접 입력']);
@@ -47,7 +47,7 @@ export function maintPatchOf(r, cur = {}, picked = '') {
   // 고객 정보는 비어 있을 때만 파일에서 가져온다(구축 견적 불러오기와 같다)
   if (r.customer && !String(cur.customer_name || '').trim()) { patch.customer_name = r.customer; applied.push(['수신처', r.customer]); }
   if (r.solution && picked && r.solution !== picked) {
-    notes.push(`견적서의 솔루션은 ${SOL_NAME[r.solution] || r.solution} 인데, 지금 고른 솔루션은 ${SOL_NAME[picked] || picked} 입니다. 맞는 파일인지 확인하세요.`);
+    notes.push(`견적서의 솔루션은 ${SOL_NAME[r.solution] || r.solution} 인데, 현재 선택한 솔루션은 ${SOL_NAME[picked] || picked} 입니다. 맞는 파일인지 확인하세요.`);
   }
   return { patch, applied, notes };
 }
@@ -79,12 +79,12 @@ export function pickMaintFile(wiz, after) {
     let attached = '';
     const cur = wiz.get();
     if (cur.quoteId) {
-      try { await http.uploadQuoteFile(cur.quoteId, file, 'ATTACH'); attached = '첨부파일로 올렸습니다.'; }
-      catch (err) { attached = `첨부파일로 올리지 못했습니다 — ${err.message}`; }
+      try { await http.uploadQuoteFile(cur.quoteId, file, 'ATTACH'); attached = '첨부파일로 등록했습니다.'; }
+      catch (err) { attached = `첨부파일로 등록하지 못했습니다 — ${err.message}`; }
     } else {
       cur.pendingFiles = [...(cur.pendingFiles || []), { file, kind: 'ATTACH', key: Date.now() + Math.random() }];
       wiz.patch({});
-      attached = '첨부파일로 담았습니다. 임시저장하면 함께 올라갑니다.';
+      attached = '첨부파일로 추가했습니다. 임시저장하면 함께 등록됩니다.';
     }
     if (after) after();
     showResult(r, applied, [...notes, attached]);
@@ -108,11 +108,11 @@ function showResult(r, applied, notes) {
   const blocks = (r.blocks || []).map((b) => row(`${b.title}${b.recurring ? ' (월)' : ''}`, `${won(b.subtotal)} · ${b.items}줄`));
   const m = openModal({ title: `견적서에서 읽은 내용 — ${r.fileName || ''}`,
     body: h('div', { style: 'width:560px;max-width:100%;max-height:70vh;overflow:auto' },
-      h('div', { style: 'font-size:12px;color:#64748B;line-height:1.6' }, 'AI 가 견적서에서 읽은 값입니다. 금액 단위는 원(부가세 별도)이며, 원본과 견주어 확인하세요.'),
+      h('div', { style: 'font-size:12px;color:#64748B;line-height:1.6' }, 'AI 가 견적서에서 읽은 값입니다. 금액 단위는 원(부가세 별도)이며, 원본과 비교하여 확인하세요.'),
       head('읽은 내용'), table(read.map(([k, v]) => row(k, String(v)))),
       blocks.length ? head('금액 표') : null, blocks.length ? table(blocks) : null,
-      head("'유지보수 기준'에 넣은 값"),
-      applied.length ? table(applied.map(([k, v]) => row(k, String(v)))) : h('div', { style: 'font-size:13px;color:#64748B' }, '넣은 값이 없습니다.'),
+      head("'유지보수 기준'에 입력한 값"),
+      applied.length ? table(applied.map(([k, v]) => row(k, String(v)))) : h('div', { style: 'font-size:13px;color:#64748B' }, '입력한 값이 없습니다.'),
       ...(r.warnings || []).map((w) => h('div', { style: 'margin-top:8px;font-size:13px;color:var(--danger)' }, '확인 필요 — ' + w)),
       ...notes.filter(Boolean).map((t) => h('div', { style: 'margin-top:6px;font-size:12px;color:#64748B' }, t))),
     footer: [h('button', { class: 'btn btn-primary', onclick: () => m.close() }, '확인')] });

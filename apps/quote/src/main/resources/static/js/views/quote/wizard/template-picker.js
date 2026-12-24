@@ -21,7 +21,7 @@ export function openTemplatePicker({ state, list: all, currentCode, title, onSta
 
   const search = h('input', { class: 'ss-input', placeholder: '템플릿 코드 · 이름 검색', style: 'flex:1;min-width:0', oninput: () => paintList() });
   const list = h('div', { style: 'flex:1;overflow:auto;border-top:1px solid #E7EAF0' });
-  const info = h('div', { style: 'font-size:12px;color:var(--ss-ink-3);min-height:18px' }, '왼쪽에서 템플릿을 고르세요.');
+  const info = h('div', { style: 'font-size:12px;color:var(--ss-ink-3);min-height:18px' }, '왼쪽에서 템플릿을 선택하세요.');
   const view = h('div', { style: 'flex:1;overflow:auto;border:1px solid #E7EAF0;background:#fff;padding:10px 12px' });
   const okBtn = h('button', { class: 'btn btn-primary', disabled: true }, '이 템플릿으로 시작');
   const previewBtn = h('button', { class: 'btn', disabled: true, onclick: () => { if (pickedData) previewTemplate(pickedData); } }, '미리보기');
@@ -35,7 +35,7 @@ export function openTemplatePicker({ state, list: all, currentCode, title, onSta
     title: title || '템플릿 불러오기',
     body,
     footer: [h('span', { style: 'margin-right:auto;font-size:12px;color:var(--ss-ink-3)' },
-      '템플릿의 구성 · 기본 수량 · 인력 · 견적조건으로 시작합니다. 지금 입력한 기본정보(수신처 등)는 그대로 둡니다.'),
+      '템플릿의 구성 · 기본 수량 · 인력 · 견적조건으로 시작합니다. 현재 입력한 기본정보(수신처 등)는 유지됩니다.'),
     previewBtn, h('button', { class: 'btn', onclick: () => m.close() }, '취소'), okBtn],
   });
   const box = m.back.querySelector('.modal');
@@ -56,7 +56,7 @@ export function openTemplatePicker({ state, list: all, currentCode, title, onSta
       },
       h('div', { style: 'display:flex;gap:8px;align-items:baseline' },
         h('span', { style: 'color:var(--ss-emphasis);font-size:12px;font-weight:500' }, t.code),
-        h('span', { style: 'font-size:11px;color:var(--ss-ink-3)' }, [KIND_LABEL[t.kind], t.code === currentCode ? '지금 적용 중' : ''].filter(Boolean).join(' · '))),
+        h('span', { style: 'font-size:11px;color:var(--ss-ink-3)' }, [KIND_LABEL[t.kind], t.code === currentCode ? '현재 적용 중' : ''].filter(Boolean).join(' · '))),
       h('div', { style: 'font-size:13px;color:var(--ss-ink-2);margin-top:2px' }, t.name),
       h('div', { style: 'font-size:11px;color:var(--ss-ink-3);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis' },
         [(t.block_codes || []).join(' + ') || '블록 미정', t.brand, t.has_labor_plan ? '인력투입계획' : ''].filter(Boolean).join(' · '))));
@@ -67,7 +67,7 @@ export function openTemplatePicker({ state, list: all, currentCode, title, onSta
     const my = ++seq;
     picked = null; pickedData = null; okBtn.disabled = true; previewBtn.disabled = true;
     paintList();
-    info.textContent = `${t.name} — 그리는 중...`;
+    info.textContent = `${t.name} — 불러오는 중...`;
     try {
       const d = applyCache[t.code] || (applyCache[t.code] = await http.applyTemplate(t.code));
       if (d.template && d.template.deployment === 'SAAS') await usePolicyGroups(d.template.solution); // 구분(기본/부가)을 가격정책대로
@@ -95,7 +95,7 @@ export function openTemplatePicker({ state, list: all, currentCode, title, onSta
     const table = (cols, rows) => h('table', { class: 'ss-grid ss-grid--sized', style: `width:${cols.reduce((a, [, w]) => a + w, 0)}px;min-width:100%` },
       h('colgroup', {}, ...cols.map(([, w]) => h('col', { style: `width:${w}px` }))),
       h('thead', {}, h('tr', {}, ...cols.map(([c]) => h('th', {}, c)))),
-      h('tbody', {}, ...(rows.length ? rows : [h('tr', {}, h('td', { colspan: cols.length, class: 'ss-cell--empty', style: 'height:40px' }, '비어 있음 — 견적 작성에서 넣습니다'))])));
+      h('tbody', {}, ...(rows.length ? rows : [h('tr', {}, h('td', { colspan: cols.length, class: 'ss-cell--empty', style: 'height:40px' }, '비어 있음 — 견적 작성에서 입력합니다'))])));
     const cell = (v, align = 'left') => h('td', { style: `text-align:${align};white-space:pre-line` }, v == null ? '' : String(v));
     const section = (title, ...kids) => view.appendChild(h('div', { style: 'margin-bottom:14px' },
       h('div', { style: 'font-size:13px;font-weight:600;color:var(--ss-ink-1);margin-bottom:6px' }, title), ...kids));
@@ -121,7 +121,7 @@ export function openTemplatePicker({ state, list: all, currentCode, title, onSta
       section(`▣ ${i + 1}. ${b.name}${b.recurring ? ' (월정액)' : ''}`, ...kids);
     });
     if (d.template && d.template.has_pay_plan) {
-      section('▣ 결제 방안', h('div', { style: 'font-size:12.5px;color:var(--ss-ink-2)' }, '견적서에 결제 방안 표가 들어갑니다. 비율 · 문구는 3단계(구성)에서 고칩니다.'));
+      section('▣ 결제 방안', h('div', { style: 'font-size:12.5px;color:var(--ss-ink-2)' }, '견적서에 결제 방안 표가 들어갑니다. 비율 · 문구는 3단계(구성)에서 수정합니다.'));
     }
     const conds = (d.conditions || []).filter(Boolean);
     if (conds.length) {
@@ -136,7 +136,7 @@ export function openTemplatePicker({ state, list: all, currentCode, title, onSta
     recalcBlocks(s); // 행 금액(amount)을 채운다 — 서버는 보낸 금액을 그대로 합산한다
     const t = d.template || {};
     const frame = h('iframe', { style: 'width:100%;height:72vh;border:1px solid #E7EAF0;background:#fff' });
-    const state = h('span', { style: 'font-size:12px;color:var(--text-3);margin-right:8px' }, '그리는 중...');
+    const state = h('span', { style: 'font-size:12px;color:var(--text-3);margin-right:8px' }, '불러오는 중...');
     const printBtn = h('button', { class: 'btn', disabled: true, onclick: () => frame.contentWindow.print() }, '인쇄 · PDF 저장');
     const pm = openModal({
       title: `견적서 미리보기 — ${t.name || t.code || ''}${t.code ? ` (${t.code})` : ''}`,

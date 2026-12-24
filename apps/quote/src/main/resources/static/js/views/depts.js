@@ -111,12 +111,12 @@ export async function renderDepts(root) {
     const updates = rows.filter((r) => !r.isNew && changed(r));
     if (!creates.length && !updates.length && !deleted.length) return toast('변경된 내용이 없습니다.', 'ok');
     for (const r of [...creates, ...updates]) {
-      if (!/^[A-Z0-9_]{1,30}$/.test(String(r.form.code))) return toast(`부서 코드는 영문 대문자 · 숫자 · _ 로 넣으세요: ${r.form.code || '(빈칸)'}`, 'err');
+      if (!/^[A-Z0-9_]{1,30}$/.test(String(r.form.code))) return toast(`부서 코드는 영문 대문자 · 숫자 · _ 로 입력하세요: ${r.form.code || '(빈칸)'}`, 'err');
       if (!String(r.form.name || '').trim()) return toast('부서명은 필수입니다.', 'err');
     }
     const codes = rows.map((r) => r.form.code);
     const dup = codes.find((c, i) => codes.indexOf(c) !== i);
-    if (dup) return toast(`부서 코드가 겹칩니다: ${dup}`, 'err');
+    if (dup) return toast(`부서 코드가 중복됩니다: ${dup}`, 'err');
     if (deleted.length && !(await confirmModal({ title: '사용 중지', message: `행삭제한 ${deleted.length}개 부서는 사용 중지됩니다. 저장하시겠습니까?`, okLabel: '저장', danger: true }))) return;
     const body = (r) => ({ ...r.form, sort: Number(r.form.sort) || 0, parent_code: r.form.parent_code || null, note: r.form.note || null });
     let done = 0;

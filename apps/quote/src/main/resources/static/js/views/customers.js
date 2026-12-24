@@ -205,7 +205,7 @@ export async function renderCustomers(root) {
       chips.appendChild(h('span', { class: 'ss-chip' }, label,
         h('span', { style: 'cursor:pointer', title: '제거', html: '&times;', onclick: () => { off(); paintRows(); } })));
     }
-    chips.appendChild(h('span', { style: 'cursor:pointer', title: '전체 지우기', html: '&#9003;', onclick: () => {
+    chips.appendChild(h('span', { style: 'cursor:pointer', title: '전체 해제', html: '&#9003;', onclick: () => {
       Object.assign(filter, { q: '', solution: '', company: '', channel: '' });
       qInput.value = ''; solSel.value = ''; companySel.value = ''; channelSel.value = '';
       paintRows();
@@ -226,7 +226,7 @@ export async function renderCustomers(root) {
         h('th', { 'data-fixed': '' }, '선택'),
         ...fs.map((f) => {
           const on = sort.key === f.key;
-          return h('th', { class: 'is-sortable' + (f.required ? ' req' : ''), title: '눌러서 정렬', onclick: () => toggleSort(f),
+          return h('th', { class: 'is-sortable' + (f.required ? ' req' : ''), title: '클릭하여 정렬', onclick: () => toggleSort(f),
             'aria-sort': on ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none' },
           f.label, h('span', { class: 'ss-sortmark' }, on ? (sort.dir === 'asc' ? '▲' : '▼') : ''));
         }))),
@@ -271,7 +271,7 @@ export async function renderCustomers(root) {
       // 원청사는 채널이 원청사 경유인 고객사만 고른다 — 그 밖에는 막아 둔다. 거래 구분 · 채널을 바꾸면 줄을 다시 그린다
       const viaOff = f.key === 'via_code' && (form.channel !== 'AGENCY' || form.kind === 'PARTNER');
       return h('td', { class: 'ss-cell--input' }, h('select', { class: 'ss-cellinput', 'aria-label': f.label, disabled: viaOff || locked,
-        title: locked ? '거래 구분을 먼저 고르세요' : viaOff ? '채널이 원청사 경유인 고객사만 원청사를 고릅니다' : '',
+        title: locked ? '거래 구분을 먼저 선택하세요' : viaOff ? '채널이 원청사 경유인 고객사만 원청사를 선택합니다' : '',
         onchange: (e) => {
           form[f.key] = e.target.value || null;
           if (f.key === 'kind' || f.key === 'channel') {

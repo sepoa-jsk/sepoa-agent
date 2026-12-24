@@ -22,7 +22,7 @@ export function openLaborUpload({ defaultYear, onDone }) {
   const fileIn = h('input', { type: 'file', accept: '.xlsx,.pdf', style: 'font-size:13px' });
   const readBtn = h('button', { class: 'btn btn-navy', onclick: read }, '읽기');
   const result = h('div', { style: 'margin-top:12px' },
-    h('div', { class: 'ss-cell--empty', style: 'padding:24px' }, '연도를 넣고 한국SW산업협회 SW기술자 평균임금 엑셀을 고른 뒤 [읽기] 를 누르세요.'));
+    h('div', { class: 'ss-cell--empty', style: 'padding:24px' }, '연도를 입력하고 한국SW산업협회 SW기술자 평균임금 엑셀을 선택한 뒤 [읽기] 를 클릭하세요.'));
   const sourceIn = h('input', { class: 'ss-input', style: 'flex:1;min-width:0' });
   const okBtn = h('button', { class: 'btn btn-primary', disabled: true, onclick: submit }, '등록');
 
@@ -44,7 +44,7 @@ export function openLaborUpload({ defaultYear, onDone }) {
     const year = Number(yearIn.value);
     if (!year || year < 2000 || year > 2100) return toast('연도를 확인하세요.', 'err');
     const file = fileIn.files[0];
-    if (!file) return toast('단가표 엑셀을 고르세요.', 'err');
+    if (!file) return toast('단가표 엑셀을 선택하세요.', 'err');
     readBtn.disabled = true; readBtn.textContent = '읽는 중…';
     try {
       parsed = await api.parseLaborSheet(year, file);
@@ -63,9 +63,9 @@ export function openLaborUpload({ defaultYear, onDone }) {
     const msgs = [...(parsed.warnings || [])];
     msgs.push(ex.exists
       ? `${parsed.year}년이 이미 있습니다(직무 ${ex.rate_count}개${ex.active ? ', 견적 적용 중' : ''}). 등록하면 직무코드가 같은 줄을 읽은 값으로 덮어씁니다.`
-      : `${parsed.year}년을 새로 만듭니다. 등록 후 확인하고 [사용 연도 지정] 을 누르면 견적에 적용됩니다.`);
+      : `${parsed.year}년을 새로 생성합니다. 등록 후 확인하고 [사용 연도 지정] 을 클릭하면 견적에 적용됩니다.`);
     msgs.push(`근무일 ${days()}일로 계산했습니다.`);
-    if (rows.some((r) => !r.matched)) msgs.push(`기존 직무(${parsed.base_year || '-'}년)와 이름이 맞지 않는 직무는 체크가 꺼져 있습니다. 쓰려면 체크하고 직무코드를 넣으세요.`);
+    if (rows.some((r) => !r.matched)) msgs.push(`기존 직무(${parsed.base_year || '-'}년)와 이름이 맞지 않는 직무는 체크가 해제되어 있습니다. 사용하려면 체크하고 직무코드를 입력하세요.`);
     result.appendChild(h('div', { style: 'font-size:12px;line-height:1.7;color:var(--ss-ink-2);background:#F8FAFC;border:1px solid #E7EAF0;border-radius:4px;padding:8px 12px' },
       ...msgs.map((t) => h('div', {}, '· ' + t))));
 

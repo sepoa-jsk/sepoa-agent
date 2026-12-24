@@ -59,7 +59,7 @@ export async function renderTemplates(root) {
       railList.appendChild(h('div', {
         class: 'ss-rail__code' + (cur && !cur.isNew && cur.id === t.id ? ' ss-rail__code--active' : ''),
         style: t.active ? null : 'opacity:.55',
-        title: t.active ? null : '사용 중지 — 견적 작성에서 고를 수 없습니다',
+        title: t.active ? null : '사용 중지 — 견적 작성에서 선택할 수 없습니다',
         onclick: () => open(t.code),
       },
       h('span', { class: 'ss-rail__code-key' }, t.code),
@@ -134,7 +134,7 @@ export async function renderTemplates(root) {
 
   // 지금 연 템플릿을 새 템플릿으로 복사 — 코드 · 이름만 바꿔 저장하면 된다
   function copyCurrent() {
-    if (!cur) return toast('복사할 템플릿을 왼쪽에서 고르세요.', 'err');
+    if (!cur) return toast('복사할 템플릿을 왼쪽에서 선택하세요.', 'err');
     cur = {
       id: null, isNew: true,
       form: { ...cur.form, code: `${cur.form.code}_COPY`, name: `${cur.form.name} (복사)`, active: 1 },
@@ -144,7 +144,7 @@ export async function renderTemplates(root) {
     };
     baseline = '';
     paint();
-    toast('복사본을 만들었습니다. 코드와 이름을 고친 뒤 저장하세요.', 'ok');
+    toast('복사본을 생성했습니다. 코드와 이름을 수정한 뒤 저장하세요.', 'ok');
   }
 
   const order = (code) => { const i = blocksDef.findIndex((b) => b.code === code); return i < 0 ? 99 : i; };
@@ -158,7 +158,7 @@ export async function renderTemplates(root) {
       pane.appendChild(h('div', { class: 'ss-subtitle' }, '견적 템플릿'));
       pane.appendChild(h('div', { class: 'ss-edithead', style: 'margin-top:16px' }, h('div', { class: 'ss-edithead__fields' }),
         h('div', { class: 'ss-actions' }, h('button', { class: 'ss-btn ss-btn--save', onclick: startNew }, '신규'))));
-      pane.appendChild(h('div', { class: 'ss-cell--empty', style: 'padding:24px' }, '왼쪽에서 템플릿을 고르거나 신규로 만드세요.'));
+      pane.appendChild(h('div', { class: 'ss-cell--empty', style: 'padding:24px' }, '왼쪽에서 템플릿을 선택하거나 신규로 생성하세요.'));
       return;
     }
     const f = cur.form;
@@ -199,7 +199,7 @@ export async function renderTemplates(root) {
         paintTabs();
       }, '견적조건'));
     // 종류 — 기본 모듈 · 인력이 없으면 구조만(블록 틀만), 있으면 데이터 포함. 저장 값이 아니라 내용으로 정해진다
-    const kindText = () => (cur.items.length || cur.labor.length ? '데이터 포함 — 기본 모듈 · 인력까지 채워져 있습니다' : '구조만 — 블록 틀과 견적조건 문구만 있고 모듈 · 인력은 견적 작성에서 넣습니다');
+    const kindText = () => (cur.items.length || cur.labor.length ? '데이터 포함 — 기본 모듈 · 인력까지 채워져 있습니다' : '구조만 — 블록 틀과 견적조건 문구만 있고 모듈 · 인력은 견적 작성에서 입력합니다');
     kindEl = h('div', { style: 'display:flex;align-items:center;min-height:var(--ss-ctrl-h);font-size:13px;color:var(--ss-ink-2)' }, kindText());
     kindEl.refresh = () => { kindEl.textContent = kindText(); };
 
@@ -207,7 +207,7 @@ export async function renderTemplates(root) {
       h('div', { class: 'ss-fields' },
         field('코드', inp('code', { style: 'font-family:inherit' }), '', true),
         field('템플릿명', inp('name'), 'ss-field--w2', true),
-        field('사용', chk('active', '견적 작성에서 고를 수 있음')),
+        field('사용', chk('active', '견적 작성에서 선택할 수 있음')),
         field('솔루션', sel('solution', solutions.map((s) => [s.code, s.name || s.code]), async () => {
           await loadPrices(f.solution);
           paintTabs(); // 모듈 선택지가 솔루션별이다
@@ -261,7 +261,7 @@ export async function renderTemplates(root) {
     const cnt = (code) => cur.items.filter((r) => r.block_code === code).length;
     return [
       ...on.map((b) => [b.code, `${b.name} (${cnt(b.code)})`]),
-      ...off.map((c) => [c, `${(blocksDef.find((b) => b.code === c) || {}).name || c} (꺼짐 · ${cnt(c)})`]),
+      ...off.map((c) => [c, `${(blocksDef.find((b) => b.code === c) || {}).name || c} (미사용 · ${cnt(c)})`]),
       ...(cur.labor.length || cur.form.has_labor_plan ? [['labor', `인력 (${cur.labor.length})`]] : []),
       ...(cur.form.has_pay_plan ? [['__PAY', '결제 방안']] : []),
       ...(cur.form.condition_set ? [['__COND', '견적조건']] : []),
@@ -315,7 +315,7 @@ export async function renderTemplates(root) {
     if (cur.form.deployment === 'SAAS') return saasItems(body);
     const blockOpts = blocksDef.filter((b) => cur.blocks.has(b.code) && !NO_ITEM_BLOCKS.includes(b.code)).map((b) => [b.code, b.name]);
     const prices = priceCache[cur.form.solution] || [];
-    gridHead(body, '견적 작성에서 이 모듈들이 기본으로 들어갑니다. 단가는 가격정책 품목의 기준단가를 씁니다.', () => {
+    gridHead(body, '견적 작성에서 이 모듈들이 기본으로 들어갑니다. 단가는 가격정책 품목의 기준단가를 사용합니다.', () => {
       cur.items.push({ block_code: blockOpts[0]?.[0] || null, item_code: null, qty_default: 1, checked: false });
       paintTabs();
     }, () => cur.items);
@@ -325,7 +325,7 @@ export async function renderTemplates(root) {
       { label: '블록', w: 170, req: true }, { label: '품목코드', w: 160 }, { label: '품목', w: 260, req: true },
       { label: '구축형태', w: 120 }, { label: '인원·건수', w: 170 }, { label: '단위', w: 80 }, { label: '기본수량', w: 90 }, { label: '기준단가 (원)', w: 140 },
     ], 'quote2:tpl-items-cols3');
-    if (!cur.items.length) { tbody.appendChild(h('tr', {}, h('td', { colspan: 9, class: 'ss-cell--empty' }, '기본 모듈이 없습니다. 행추가로 넣으세요.'))); return; }
+    if (!cur.items.length) { tbody.appendChild(h('tr', {}, h('td', { colspan: 9, class: 'ss-cell--empty' }, '기본 모듈이 없습니다. 행추가로 등록하세요.'))); return; }
     for (const r of cur.items) {
       const p = prices.find((x) => x.code === r.item_code);
       // 가격정책에 없는 코드도 그대로 보여준다 (미등록)
@@ -358,7 +358,7 @@ export async function renderTemplates(root) {
       const tr = h('tr', {});
       tr.append(
         checkCell(r),
-        cellSelect('블록', r.block_code && !blockOpts.some(([v]) => v === r.block_code) ? [[r.block_code, `${r.block_code} (블록 꺼짐)`], ...blockOpts] : blockOpts,
+        cellSelect('블록', r.block_code && !blockOpts.some(([v]) => v === r.block_code) ? [[r.block_code, `${r.block_code} (블록 미사용)`], ...blockOpts] : blockOpts,
           r.block_code, (v) => { r.block_code = v; }),
         h('td', { class: 'ss-cell--link' }, r.item_code || ''),
         cellSelect('품목', opts, r.item_code, (v) => { r.item_code = v; r.band_key = null; r.band_qty = null; paintTabs(); }),
@@ -378,13 +378,13 @@ export async function renderTemplates(root) {
     const prices = (priceCache[cur.form.solution] || []).filter((x) => x.deployment === 'SAAS');
     const blocks = blocksDef.filter((b) => cur.blocks.has(b.code) && !NO_ITEM_BLOCKS.includes(b.code));
     if (!code || code === 'items') {
-      body.appendChild(h('div', { class: 'ss-cell--empty', style: 'padding:24px' }, '위 블록에서 견적서에 넣을 블록을 켜세요. 켠 블록이 여기 탭으로 나옵니다.'));
+      body.appendChild(h('div', { class: 'ss-cell--empty', style: 'padding:24px' }, '위 블록에서 견적서에 포함할 블록을 선택하세요. 선택한 블록이 이 영역에 탭으로 표시됩니다.'));
       return;
     }
     body.appendChild(h('div', { class: 'ss-detailbar', style: 'margin-top:12px' },
-      h('span', { class: 'ss-detailbar__note' }, '견적 작성 3단계(구성)와 같은 모양입니다. 여기 넣은 모듈 · 수량 · 인원·건수가 견적 작성에서 기본으로 들어가고, 단가 · 금액은 견적 작성에서 가격정책으로 채워집니다.')));
+      h('span', { class: 'ss-detailbar__note' }, '견적 작성 3단계(구성)와 같은 모양입니다. 여기 입력한 모듈 · 수량 · 인원·건수가 견적 작성에서 기본으로 들어가고, 단가 · 금액은 견적 작성에서 가격정책으로 자동 입력됩니다.')));
     const at = blocks.findIndex((b) => b.code === code);
-    const b = at >= 0 ? blocks[at] : { code, name: `${(blocksDef.find((x) => x.code === code) || {}).name || code} (블록 꺼짐 — 블록을 다시 켜거나 행을 지우세요)` };
+    const b = at >= 0 ? blocks[at] : { code, name: `${(blocksDef.find((x) => x.code === code) || {}).name || code} (블록 미사용 — 블록을 다시 선택하거나 행을 삭제하세요)` };
     body.appendChild(saasBlockCard(b, at >= 0 ? at + 1 : '-', prices, at >= 0 ? null : cur.items.filter((r) => r.block_code === code)));
   }
 
@@ -394,7 +394,7 @@ export async function renderTemplates(root) {
     // 템플릿에는 금액을 두지 않는다(2026-10-30 사용자 요청) — 기본 문구에서 금액 부분을 빼고 보인다
     const rows = payPlanDefault(1, 1, 50).map((r) => r.map((v) => v.replace(/\s*:\s*₩[\d,]+원/g, '')));
     body.appendChild(h('div', { class: 'ss-detailbar', style: 'margin-top:12px' },
-      h('span', { class: 'ss-detailbar__note' }, '견적서에 들어갈 결제 방안 기본 문구입니다(계약체결 50% 기준). 금액은 견적 작성에서 채워지고, 비율과 문구는 견적 작성 3단계(구성)에서 견적마다 고칩니다.')));
+      h('span', { class: 'ss-detailbar__note' }, '견적서에 들어갈 결제 방안 기본 문구입니다(계약체결 50% 기준). 금액은 견적 작성에서 채워지고, 비율과 문구는 견적 작성 3단계(구성)에서 견적마다 수정합니다.')));
     const cols = [['구분', 150], ['지급시점', 220], ['비용', 360], ['내역', 420]];
     body.appendChild(h('div', { class: 'card', style: 'margin-top:12px;padding:10px 12px' },
       h('div', { class: 'ss-detailbar', style: 'margin-top:0' }, h('span', { style: 'font-size:14px;font-weight:600;color:var(--ss-ink-1)' }, '▣ 결제 방안')),
@@ -414,7 +414,7 @@ export async function renderTemplates(root) {
     const sel = h('select', { class: 'ss-select', style: 'width:240px', onchange: (e) => { f.condition_set = e.target.value; paint(); } }, // 위 기본정보의 견적조건 문구도 같이 바뀌게 전체를 다시 그린다
       ...conditionSets.map((c) => h('option', { value: c.code, selected: c.code === f.condition_set }, c.name)));
     body.appendChild(h('div', { class: 'ss-detailbar', style: 'margin-top:12px' },
-      h('span', { class: 'ss-detailbar__note' }, '견적 작성에서 이 템플릿을 고르면 아래 문장이 이 순서로 견적조건에 들어갑니다. 견적마다 고칠 수 있습니다.')));
+      h('span', { class: 'ss-detailbar__note' }, '견적 작성에서 이 템플릿을 선택하면 아래 문장이 이 순서로 견적조건에 들어갑니다. 견적마다 수정할 수 있습니다.')));
     const tbody = h('tbody');
     const all = lines.map((t) => [t, set ? set.name : '']);
     all.forEach(([t, src], i) => tbody.appendChild(h('tr', {},
@@ -506,7 +506,7 @@ export async function renderTemplates(root) {
       tbody.appendChild(tr);
       if (variants && !only) for (const m of modules) tbody.appendChild(moduleRow(b, r, m, hasBand));
     }
-    if (!rows.length) tbody.appendChild(h('tr', {}, h('td', { colspan: cols.length, class: 'ss-cell--empty', style: 'height:60px' }, '[행추가] 로 모듈을 넣으세요.')));
+    if (!rows.length) tbody.appendChild(h('tr', {}, h('td', { colspan: cols.length, class: 'ss-cell--empty', style: 'height:60px' }, '[행추가] 로 모듈을 추가하세요.')));
 
     const width = cols.reduce((a, [, w]) => a + w, 0);
     const table = h('table', { class: 'ss-grid ss-grid--sized', style: `width:${width}px;min-width:100%` },
@@ -555,8 +555,8 @@ export async function renderTemplates(root) {
 
   function laborGrid(body) {
     const blockOpts = blocksDef.filter((b) => cur.blocks.has(b.code) && LABOR_BLOCKS.includes(b.code)).map((b) => [b.code, b.name]);
-    gridHead(body, '견적 작성에서 이 인력이 기본으로 들어갑니다. 단가는 사용 중인 연도의 노임단가를 씁니다.', () => {
-      if (!blockOpts.length) return toast('인력을 넣을 블록(개발인건비 · 셋업비용)을 먼저 켜세요.', 'err');
+    gridHead(body, '견적 작성에서 이 인력이 기본으로 들어갑니다. 단가는 사용 중인 연도의 노임단가를 사용합니다.', () => {
+      if (!blockOpts.length) return toast('인력을 등록할 블록(개발인건비 · 셋업비용)을 먼저 선택하세요.', 'err');
       cur.labor.push({ block_code: (blockOpts.find(([v]) => v === 'LABOR') || blockOpts[0])[0], role_code: null, role_label: '', grade: '중급', task: '', mm_default: 1, checked: false });
       paintTabs();
     }, () => cur.labor);
@@ -564,14 +564,14 @@ export async function renderTemplates(root) {
       { label: '블록', w: 170, req: true }, { label: '직무코드', w: 110 }, { label: '직무 (노임단가)', w: 180, req: true },
       { label: '표시명', w: 130 }, { label: '등급', w: 90 }, { label: '업무', w: 320 }, { label: '기본 M/M', w: 90 },
     ], 'quote2:tpl-labor-cols');
-    if (!cur.labor.length) { tbody.appendChild(h('tr', {}, h('td', { colspan: 8, class: 'ss-cell--empty' }, '인력이 없습니다. 행추가로 넣으세요.'))); return; }
+    if (!cur.labor.length) { tbody.appendChild(h('tr', {}, h('td', { colspan: 8, class: 'ss-cell--empty' }, '인력이 없습니다. 행추가로 등록하세요.'))); return; }
     const roleOpts = roles.map((r) => [r.role_code, r.role_name]);
     for (const r of cur.labor) {
       const opts = r.role_code && !roles.some((x) => x.role_code === r.role_code) ? [[r.role_code, `${r.role_code} (노임단가 없음)`], ...roleOpts] : roleOpts;
       const tr = h('tr', {});
       tr.append(
         checkCell(r),
-        cellSelect('블록', blockOpts.some(([v]) => v === r.block_code) ? blockOpts : [[r.block_code, `${r.block_code} (블록 꺼짐)`], ...blockOpts],
+        cellSelect('블록', blockOpts.some(([v]) => v === r.block_code) ? blockOpts : [[r.block_code, `${r.block_code} (블록 미사용)`], ...blockOpts],
           r.block_code, (v) => { r.block_code = v; }),
         h('td', { class: 'ss-cell--link' }, r.role_code || ''),
         cellSelect('직무', opts, r.role_code, (v) => {
@@ -628,7 +628,7 @@ export async function renderTemplates(root) {
   async function preview() {
     const f = cur.form;
     const frame = h('iframe', { style: 'width:100%;height:72vh;border:1px solid #E7EAF0;background:#fff' });
-    const state = h('span', { style: 'font-size:12px;color:var(--text-3);margin-right:8px' }, '그리는 중...');
+    const state = h('span', { style: 'font-size:12px;color:var(--text-3);margin-right:8px' }, '불러오는 중...');
     const printBtn = h('button', { class: 'btn', disabled: true, onclick: () => frame.contentWindow.print() }, '인쇄 · PDF 저장');
     const m = openModal({
       title: `견적서 미리보기 — ${f.name || '새 템플릿'}${f.code ? ` (${f.code})` : ''}`,
@@ -650,7 +650,7 @@ export async function renderTemplates(root) {
       });
       frame.srcdoc = r.html;
       const c = r.calc || {};
-      state.textContent = `기본값 기준 · 일시불 ${won(c.onetime_total)}원${c.monthly_total ? ` / 월 ${won(c.monthly_total)}원` : ''}${cur.isNew || JSON.stringify(payload()) !== baseline ? ' · 저장 전 내용' : ''}`;
+      state.textContent = `기본값 기준 · 일시불 ${won(c.onetime_total)}원${c.monthly_total ? ` / 월 ${won(c.monthly_total)}원` : ''}${cur.isNew || JSON.stringify(payload()) !== baseline ? ' · 미저장 내용' : ''}`;
       printBtn.disabled = false;
     } catch (err) {
       state.textContent = '';
@@ -683,11 +683,11 @@ export async function renderTemplates(root) {
     if (!cur.isNew && JSON.stringify(p) === baseline) return toast('변경된 내용이 없습니다.', 'ok');
     if (!p.code || !p.name || !p.solution || !p.deployment) return toast('필수 항목을 확인하세요: 코드 · 템플릿명 · 솔루션 · 구축형태', 'err');
     if (templates.some((t) => t.code === p.code && t.id !== cur.id)) return toast(`이미 있는 코드입니다: ${p.code}`, 'err');
-    if (!p.blocks.some((b) => b !== 'SUMMARY')) return toast('블록을 하나 이상 고르세요.', 'err');
+    if (!p.blocks.some((b) => b !== 'SUMMARY')) return toast('블록을 하나 이상 선택하세요.', 'err');
     const badItem = p.items.findIndex((r) => !r.block_code || !r.item_code || !p.blocks.includes(r.block_code));
-    if (badItem >= 0) { tab = f0.deployment === 'SAAS' ? p.items[badItem].block_code : 'items'; paintTabs(); return toast(`기본 모듈 ${badItem + 1}번째 행: 블록과 품목을 확인하세요 (켜진 블록만 쓸 수 있습니다).`, 'err'); }
+    if (badItem >= 0) { tab = f0.deployment === 'SAAS' ? p.items[badItem].block_code : 'items'; paintTabs(); return toast(`기본 모듈 ${badItem + 1}번째 행: 블록과 품목을 확인하세요 (선택된 블록만 사용할 수 있습니다).`, 'err'); }
     const badLabor = p.labor.findIndex((r) => !r.block_code || !r.role_code || !p.blocks.includes(r.block_code));
-    if (badLabor >= 0) { tab = 'labor'; paintTabs(); return toast(`인력 ${badLabor + 1}번째 행: 블록과 직무를 확인하세요 (켜진 블록만 쓸 수 있습니다).`, 'err'); }
+    if (badLabor >= 0) { tab = 'labor'; paintTabs(); return toast(`인력 ${badLabor + 1}번째 행: 블록과 직무를 확인하세요 (선택된 블록만 사용할 수 있습니다).`, 'err'); }
     try {
       if (cur.isNew) await api.createTemplate(p);
       else await api.updateTemplate(cur.id, p);

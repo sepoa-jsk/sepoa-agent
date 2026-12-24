@@ -14,7 +14,7 @@ export async function renderTco(root) {
   root.appendChild(h('div', { class: 'ss-edithead' },
     h('div', { class: 'ss-edithead__fields' }),
     h('div', { class: 'ss-actions' },
-      h('button', { class: 'ss-btn ss-btn--default', onclick: clearAll }, '비우기'),
+      h('button', { class: 'ss-btn ss-btn--default', onclick: clearAll }, '초기화'),
       h('button', { class: 'ss-btn ss-btn--save', onclick: pickQuote }, '견적 불러오기'))));
   const body = h('div', {});
   root.appendChild(body);
@@ -89,7 +89,7 @@ export async function renderTco(root) {
 
   function apply(q) {
     Object.assign(v, { lump: n(q.onetime_total), monthly: n(q.monthly_total), from: `${q.quote_no} · ${q.customer_name || ''}` });
-    toast(`${q.quote_no} 금액을 채웠습니다.`, 'ok');
+    toast(`${q.quote_no} 금액을 입력했습니다.`, 'ok');
     paint();
   }
 

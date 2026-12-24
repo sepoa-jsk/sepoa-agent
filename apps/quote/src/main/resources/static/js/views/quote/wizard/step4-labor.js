@@ -81,8 +81,8 @@ export function renderStep4(root, state, wiz) {
   const MONTHS = monthKeys(state);
   if (!laborBlocks.length) {
     root.appendChild(h('div', { class: 'banner inf' },
-      h('div', {}, h('b', {}, '이 견적에는 인력투입계획을 넣을 인력 행이 없습니다.'),
-        '퍼블릭 · 프라이빗 클라우드는 도입비가 MM 기반이라 3단계(구성)에서 함께 입력합니다. 다 됐으면 위쪽 [결재요청]을 누르세요.')));
+      h('div', {}, h('b', {}, '이 견적에는 인력투입계획을 입력할 인력 행이 없습니다.'),
+        '퍼블릭 · 프라이빗 클라우드는 도입비가 MM 기반이라 3단계(구성)에서 함께 입력합니다. 작성을 완료하면 위쪽 [결재요청]을 클릭하세요.')));
     return;
   }
 
@@ -139,7 +139,7 @@ export function renderStep4(root, state, wiz) {
       const n = MONTHS.filter((m) => m !== 'M').length;
       const left = fillRow(l, n);
       renderStep4(root, wiz.get(), wiz);
-      if (left > 0) toast(`${l.role_label || l.role_code}: M${n} 까지 채우고도 ${left} MM 이 남습니다. 개월수를 늘리거나 값을 고치세요.`, 'err');
+      if (left > 0) toast(`${l.role_label || l.role_code}: M${n} 까지 배분한 후 ${left} MM 이 남습니다. 개월수를 늘리거나 값을 수정하세요.`, 'err');
     } }, '자동 배분'),
   h('button', { class: 'btn btn-sm', style: 'white-space:nowrap;margin-left:4px', disabled: !!wiz.readOnly,
     onclick: () => {
@@ -171,7 +171,7 @@ export function renderStep4(root, state, wiz) {
   const autoBtn = h('button', { class: 'btn btn-sm', disabled: !!wiz.readOnly, onclick: async () => {
     const rows = laborBlocks.flatMap((b) => b.labor);
     const filled = rows.some((l) => Object.values(l.month_alloc || {}).some((v) => v !== '' && v != null));
-    if (filled && !(await confirmModal({ title: '자동 배분', message: '이미 넣은 월별 공수를 모두 지우고 다시 나눕니다. 계속할까요?', okLabel: '다시 나누기' }))) return;
+    if (filled && !(await confirmModal({ title: '자동 배분', message: '이미 입력한 월별 공수를 모두 삭제하고 다시 배분합니다. 계속할까요?', okLabel: '다시 배분' }))) return;
     for (const l of rows) {
       const vals = splitMM(num(l.mm), nNow, l.role_code);
       l.month_alloc = {};
@@ -179,13 +179,13 @@ export function renderStep4(root, state, wiz) {
     }
     wiz.patch({ basic: { plan_months: nNow } }); // 옛 'M' 칸도 지웠으니 개월수를 그대로 남긴다
     renderStep4(root, wiz.get(), wiz);
-    toast(`공수를 M1 ~ M${nNow} 에 나눴습니다. 필요한 칸만 고치세요.`, 'ok');
+    toast(`공수를 M1 ~ M${nNow} 에 배분했습니다. 필요한 칸만 수정하세요.`, 'ok');
   } }, '자동 배분');
   // [전체 삭제] — 모든 역할 행의 월 칸을 비운다(공수 · 개월수 · 시작월은 그대로). 되돌릴 수 없으니 먼저 묻는다
   const clearBtn = h('button', { class: 'btn btn-sm', disabled: !!wiz.readOnly, onclick: async () => {
     const rows = laborBlocks.flatMap((b) => b.labor);
-    if (!rows.some((l) => Object.keys(l.month_alloc || {}).length)) { toast('지울 월별 공수가 없습니다.'); return; }
-    if (!(await confirmModal({ title: '전체 삭제', message: '모든 역할의 월별 공수를 지웁니다. 계속할까요?', okLabel: '전체 삭제', danger: true }))) return;
+    if (!rows.some((l) => Object.keys(l.month_alloc || {}).length)) { toast('삭제할 월별 공수가 없습니다.'); return; }
+    if (!(await confirmModal({ title: '전체 삭제', message: '모든 역할의 월별 공수를 삭제합니다. 계속할까요?', okLabel: '전체 삭제', danger: true }))) return;
     for (const l of rows) l.month_alloc = {};
     wiz.patch({ basic: { plan_months: nNow } }); // 다 비어도 개월수가 6 으로 돌아가지 않게
     renderStep4(root, wiz.get(), wiz);
@@ -194,7 +194,7 @@ export function renderStep4(root, state, wiz) {
     h('div', { class: 'card-b', style: 'display:flex;align-items:center;gap:8px;font-size:12.5px;flex-wrap:wrap' },
       h('b', {}, '투입 개월수'), monthsInp, '개월', autoBtn, clearBtn,
       h('b', { style: 'margin-left:16px' }, '시작월'), startInp, h('span', { class: 'sub', style: 'color:var(--text-3)' }, '(선택)'),
-      h('span', { class: 'sub', style: 'color:var(--text-3);margin-left:8px' }, `M1 ~ M${nNow} 칸에 달마다 투입 공수(M/M)를 넣으세요. 역할 행은 3단계 개발인건비 행 그대로입니다.`))));
+      h('span', { class: 'sub', style: 'color:var(--text-3);margin-left:8px' }, `M1 ~ M${nNow} 칸에 월별로 투입 공수(M/M)를 입력하세요. 역할 행은 3단계 개발인건비 행 그대로입니다.`))));
 
   for (const b of laborBlocks) {
     const isLabor = b.block_code === 'LABOR';

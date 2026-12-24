@@ -38,7 +38,7 @@ export async function renderAiChecks(root) {
       h('span', { class: 'ss-rail__code-name' }, `${r.level === 'WARN' ? '경고' : '차단'}${Number(r.active) ? '' : ' · 사용 안 함'}`)));
     }
   }
-  const leave = () => confirmModal({ title: '저장하지 않은 변경', message: '고친 내용을 저장하지 않았습니다. 버리고 이동할까요?', okLabel: '버리고 이동' });
+  const leave = () => confirmModal({ title: '저장하지 않은 변경', message: '수정한 내용이 저장되지 않았습니다. 저장하지 않고 이동할까요?', okLabel: '저장하지 않고 이동' });
 
   function edit(r) {
     cur = r ? { ...r } : { code: '', title: '', description: '', prompt: '', solution: '', level: 'BLOCK', active: 1, sort: rows.length + 1 };
@@ -55,7 +55,7 @@ export async function renderAiChecks(root) {
       ...opts.map(([v, t]) => h('option', { value: v, selected: String(cur[key] ?? '') === v }, t)));
     const field = (label, el, cls = '', req = false) => h('div', { class: `ss-field ${cls}` }, h('label', { class: req ? 'req' : null }, label), el);
     const promptIn = h('textarea', { class: 'ss-input q2-aic__prompt', rows: 14, spellcheck: false,
-      placeholder: '무엇을 보고 어떤 경우 부적합인지 적습니다. 예) 보고내역의 예상 이익과 이익률을 다시 계산해 맞지 않으면 부적합.',
+      placeholder: '무엇을 보고 어떤 경우 부적합인지 입력합니다. 예) 보고내역의 예상 이익과 이익률을 다시 계산해 맞지 않으면 부적합.',
       oninput: (e) => { cur.prompt = e.target.value; count.textContent = `${e.target.value.length} / 4000자`; } }, cur.prompt || '');
     promptIn.value = cur.prompt || '';
     const count = h('span', { class: 'q2-aic__count' }, `${(cur.prompt || '').length} / 4000자`);
@@ -85,7 +85,7 @@ export async function renderAiChecks(root) {
     const qIn = h('input', { class: 'ss-input', style: 'width:120px', placeholder: '견적 ID', inputMode: 'numeric' });
     const out = h('div', { class: 'q2-aic__out' });
     const runBtn = h('button', { class: 'ss-btn ss-btn--default', onclick: async () => {
-      if (!String(cur.prompt || '').trim()) return toast('프롬프트를 먼저 적으세요.', 'err');
+      if (!String(cur.prompt || '').trim()) return toast('프롬프트를 먼저 입력하세요.', 'err');
       runBtn.disabled = true;
       out.replaceChildren(h('span', { class: 'q2-ai__wait' }, 'AI 엔진이 검증하고 있습니다…'));
       try {
@@ -111,8 +111,8 @@ export async function renderAiChecks(root) {
   async function save() {
     const c = { ...cur, code: String(cur.code || '').trim().toUpperCase(), title: String(cur.title || '').trim(), prompt: String(cur.prompt || '').trim() };
     if (!c.code || !c.title || !c.prompt) return toast('코드 · 검증 항목 · 프롬프트는 필수입니다.', 'err');
-    if (c.prompt.length > 4000) return toast('프롬프트는 4000자 이내로 적어 주세요.', 'err');
-    if (rows.some((r) => r.code === c.code && r.id !== c.id)) return toast(`코드가 겹칩니다: ${c.code}`, 'err');
+    if (c.prompt.length > 4000) return toast('프롬프트는 4000자 이내로 입력해 주세요.', 'err');
+    if (rows.some((r) => r.code === c.code && r.id !== c.id)) return toast(`코드가 중복됩니다: ${c.code}`, 'err');
     const row = { code: c.code, title: c.title, description: String(c.description || '').trim() || null, prompt: c.prompt,
       solution: c.solution || null, level: c.level === 'WARN' ? 'WARN' : 'BLOCK', active: Number(c.active) ? 1 : 0, sort: Number(c.sort) || 0 };
     try {

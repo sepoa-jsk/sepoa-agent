@@ -39,4 +39,4 @@ export async function loadRiskFactors() {
 }
 
 export const FACTOR_NOTE =
-  '계수는 아직 인건비 계산에 반영되지 않습니다. 계수 값은 기준정보 > 리스크 계수에서 고칩니다.';
+  '계수는 아직 인건비 계산에 반영되지 않습니다. 계수 값은 기준정보 > 리스크 계수에서 수정합니다.';

@@ -250,7 +250,7 @@ public class SystemController {
         need("sq_roles");
         Map<String, Object> n = db.first("SELECT COUNT(*) AS n FROM sq_users WHERE role_code = ?", code);
         if (n != null && ((Number) n.get("n")).longValue() > 0) {
-            throw new ApiException(HttpStatus.CONFLICT, "IN_USE", "이 역할을 가진 사용자가 있어 지울 수 없습니다. 사용자 화면에서 역할을 먼저 바꾸세요.");
+            throw new ApiException(HttpStatus.CONFLICT, "IN_USE", "이 역할을 가진 사용자가 있어 삭제할 수 없습니다. 사용자 화면에서 역할을 먼저 변경하세요.");
         }
         if (db.update("DELETE FROM sq_roles WHERE code = ?", code) == 0) throw ApiException.notFound();
         return Map.of("ok", true);

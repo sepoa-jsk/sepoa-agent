@@ -346,7 +346,7 @@ export async function renderMaster(root) {
         h('th', { 'data-fixed': '' }, '선택'),
         ...(headCells = gf.map((f) => h('th', {
           class: 'is-sortable' + (f.required || f.pk ? ' req' : ''),
-          title: '눌러서 정렬',
+          title: '클릭하여 정렬',
           onclick: () => toggleSort(f),
         }, f.label, h('span', { class: 'ss-sortmark' })))),
         ...(m.preview ? [h('th', {}, '기준단가 (참고)')] : []))),
@@ -585,7 +585,7 @@ export async function renderMaster(root) {
     for (const f of m.fields.filter((x) => x.unique && x.type !== 'preset')) {
       const vals = rows.map((r) => String(r.form[f.key] ?? '').trim()).filter(Boolean);
       const dup = vals.find((v, i) => vals.indexOf(v) !== i);
-      if (dup) return toast(`${f.label}가 겹칩니다: ${dup}`, 'err');
+      if (dup) return toast(`${f.label}가 중복됩니다: ${dup}`, 'err');
     }
     // 여러 칸 조합이 겹치면 안 되는 마스터(네고율: 상주여부 · 구분 · 기업구분)
     if (m.uniqueCombo) {

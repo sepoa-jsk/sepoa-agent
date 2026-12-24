@@ -130,7 +130,7 @@ export async function renderStep2(root, state, wiz) {
         } }, label)))));
 
   // 솔루션 — 바꾸면 템플릿과 구성을 비운다
-  root.appendChild(card('솔루션', '견적할 솔루션을 고르세요',
+  root.appendChild(card('솔루션', '견적할 솔루션을 선택하세요',
     h('div', { class: 'card-b', style: 'display:flex;gap:8px;flex-wrap:wrap' },
       ...sols.map((x) => h('button', { class: 'btn' + (x.code === sol ? ' btn-primary' : ''), style: 'min-width:120px',
         onclick: () => {
@@ -157,12 +157,12 @@ export async function renderStep2(root, state, wiz) {
   const pickTpl = () => openTemplatePicker({ state: wiz.get(), list, currentCode: state.type.template_code,
     title: `템플릿 불러오기 — ${solName} · ${kindLabel}`, onStart: (tpl) => startTemplate(tpl, wiz) });
   root.appendChild(card('템플릿 선택',
-    dep ? `${solName} · ${kindLabel} · ${list.length}종` : '구축형태를 먼저 고르세요',
+    dep ? `${solName} · ${kindLabel} · ${list.length}종` : '구축형태를 먼저 선택하세요',
     h('div', { class: 'card-b', style: 'display:flex;flex-direction:column;gap:7px' },
-      !dep ? h('div', { class: 'empty' }, '위에서 구축형태를 고르면 템플릿을 불러올 수 있습니다.')
-        : !list.length ? h('div', { class: 'empty' }, '이 솔루션 · 구축형태로 등록된 템플릿이 없습니다. [직접 작성으로 시작] 을 쓰세요.')
+      !dep ? h('div', { class: 'empty' }, '위에서 구축형태를 선택하면 템플릿을 불러올 수 있습니다.')
+        : !list.length ? h('div', { class: 'empty' }, '이 솔루션 · 구축형태로 등록된 템플릿이 없습니다. [직접 작성으로 시작] 을 사용하세요.')
           : curTpl ? currentTplLine(curTpl)
-            : h('div', { class: 'empty' }, '[템플릿 불러오기] 를 눌러 템플릿을 고르세요. 견적서 모양을 보고 고를 수 있습니다.')),
+            : h('div', { class: 'empty' }, '[템플릿 불러오기] 를 클릭하여 템플릿을 선택하세요. 견적서 모양을 보고 선택할 수 있습니다.')),
     [h('button', { class: 'btn' + (state.type.manual ? '' : ' btn-primary'), disabled: !dep || !list.length || wiz.readOnly,
       onclick: pickTpl }, curTpl ? '템플릿 다시 불러오기' : '템플릿 불러오기'),
     h('button', { class: 'btn' + (state.type.manual ? ' btn-primary' : ''), disabled: !dep, title: '템플릿 없이 블록 · 품목 · 인력을 모두 직접 입력합니다',
@@ -170,7 +170,7 @@ export async function renderStep2(root, state, wiz) {
     h('button', { class: 'btn', onclick: () => wiz.pickQuote() }, '견적서 불러오기'),
     // 유지보수 견적 — 원 견적이 시스템에 없고 파일로만 있을 때(2026-12-21 사용자 요청). 읽은 값은 기본정보의 '유지보수 기준'에 들어간다
     ...(qt === 'MAINT' ? [h('button', { class: 'btn', disabled: !!wiz.readOnly,
-      title: '시스템에 없는 견적서(PDF)를 올리면 견적 종류 · 금액을 읽어 유지보수 기준에 채웁니다', onclick: () => pickMaintFile(wiz) }, '파일로 불러오기')] : [])]));
+      title: '시스템에 없는 견적서(PDF)를 등록하면 견적 종류 · 금액을 읽어 유지보수 기준에 입력합니다', onclick: () => pickMaintFile(wiz) }, '파일로 불러오기')] : [])]));
 
   root.appendChild(h('div', { class: 'card' },
     h('div', { class: 'card-h' },
@@ -196,7 +196,7 @@ async function serviceCard(state, root, wiz, sol) {
   }
   return h('div', { class: 'card', style: 'margin-bottom:14px' },
     h('div', { class: 'card-h' }, h('h2', {}, '퍼블릭 클라우드 서비스'),
-      h('span', { class: 'sub' }, '고른 서비스로 구성(서비스 이용료 · 독립인프라 등)과 가격이 맞춰집니다')),
+      h('span', { class: 'sub' }, '선택한 서비스로 구성(서비스 이용료 · 독립인프라 등)과 가격이 적용됩니다')),
     h('div', { class: 'card-b', style: 'display:flex;gap:8px;flex-wrap:wrap' },
       ...services.map((x) => h('button', {
         class: 'btn' + (x.code === cur ? ' btn-primary' : ''), style: 'min-width:110px', title: String(x.item.spec || ''),
@@ -207,21 +207,21 @@ async function serviceCard(state, root, wiz, sol) {
           if (cur && (wiz.get().blocks || []).length && !(await confirmModal({
             title: '퍼블릭 클라우드 서비스 변경',
             message: h('div', { style: 'line-height:1.7' },
-              `서비스를 ${(services.find((y) => y.code === cur) || {}).label || cur} → ${x.label}(으)로 바꿉니다.`, h('br'),
-              `견적 구성(서비스 이용료 · 독립인프라 · 모듈 체크)도 ${x.label} 기준으로 바꿀까요?`),
+              `서비스를 ${(services.find((y) => y.code === cur) || {}).label || cur} → ${x.label}(으)로 변경합니다.`, h('br'),
+              `견적 구성(서비스 이용료 · 독립인프라 · 모듈 체크)도 ${x.label} 기준으로 변경할까요?`),
             okLabel: '변경',
           }))) return;
           wiz.patch({ type: { service: x.code } });
           renderStep2(root, wiz.get(), wiz);
         },
       }, x.label)),
-      cur ? null : h('span', { style: 'font-size:12px;color:var(--ss-red, #FF5252);align-self:center' }, '서비스를 고르세요')));
+      cur ? null : h('span', { style: 'font-size:12px;color:var(--ss-red, #FF5252);align-self:center' }, '서비스를 선택하세요')));
 }
 
 // 다음 단계로 가기 전 확인
 export function validateStep2(state) {
   if (!state.type.deployment) return '구축형태를 선택하세요.';
-  if (!state.type.template_code && !state.type.manual) return '템플릿을 선택하거나 [직접 작성으로 시작] 을 누르세요.';
+  if (!state.type.template_code && !state.type.manual) return '템플릿을 선택하거나 [직접 작성으로 시작] 을 클릭하세요.';
   if (state.type.manual && !(state.applied && state.applied.solution)) return '솔루션을 선택하세요.';
   return null;
 }

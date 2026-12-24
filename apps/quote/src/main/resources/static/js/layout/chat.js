@@ -42,7 +42,7 @@ export function mountChat(host) {
 
   const list = h('div', { class: 'q2-chat__list' });
   const input = h('textarea', { class: 'q2-chat__input', rows: 2, placeholder: '질문을 입력하세요', 'aria-label': '질문' });
-  const send = h('button', { class: 'ss-btn ss-btn--save q2-chat__send' }, '보내기');
+  const send = h('button', { class: 'ss-btn ss-btn--save q2-chat__send' }, '전송');
   const panel = h('div', { class: 'q2-chat__panel hidden', role: 'dialog', 'aria-label': 'AI 도우미' },
     h('div', { class: 'q2-chat__head' }, h('span', {}, 'AI 도우미'),
       h('button', { class: 'q2-chat__close', title: '닫기', 'aria-label': '닫기', html: ICON_CLOSE, onclick: () => toggle(false) })),

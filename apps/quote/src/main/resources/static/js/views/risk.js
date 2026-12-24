@@ -51,7 +51,7 @@ export async function renderRisk(root) {
   function paint() {
     clear(tbody);
     if (!rows.length) {
-      tbody.appendChild(h('tr', {}, h('td', { colspan: FIELDS.length + 1, class: 'ss-cell--empty' }, '항목이 없습니다. 행추가로 넣으세요.')));
+      tbody.appendChild(h('tr', {}, h('td', { colspan: FIELDS.length + 1, class: 'ss-cell--empty' }, '항목이 없습니다. 행추가로 등록하세요.')));
       return;
     }
     rows.forEach((r) => {
@@ -85,7 +85,7 @@ export async function renderRisk(root) {
   }
   function move(d) {
     const idx = rows.map((r, i) => (r.checked ? i : -1)).filter((i) => i >= 0);
-    if (!idx.length) return toast('옮길 행을 선택하세요.', 'err');
+    if (!idx.length) return toast('이동할 행을 선택하세요.', 'err');
     if (d < 0 ? idx[0] === 0 : idx[idx.length - 1] === rows.length - 1) return;
     for (const i of d < 0 ? idx : [...idx].reverse()) [rows[i], rows[i + d]] = [rows[i + d], rows[i]];
     paint();
@@ -93,7 +93,7 @@ export async function renderRisk(root) {
   function reset() {
     rows = DEFAULT_RISK_FACTORS.map((f) => ({ ...f }));
     paint();
-    toast('기본값을 채웠습니다. 저장해야 반영됩니다.', 'ok');
+    toast('기본값을 입력했습니다. 저장해야 반영됩니다.', 'ok');
   }
 
   async function save() {
@@ -102,7 +102,7 @@ export async function renderRisk(root) {
     if (bad) return toast('코드 · 이름 · 계수는 필수입니다.', 'err');
     const codes = list.map((r) => r.code);
     const dup = codes.find((c, i) => codes.indexOf(c) !== i);
-    if (dup) return toast(`코드가 겹칩니다: ${dup}`, 'err');
+    if (dup) return toast(`코드가 중복됩니다: ${dup}`, 'err');
     if (json() === base) return toast('변경된 내용이 없습니다.', 'ok');
     try {
       await api.putSettings({ [RISK_KEY]: JSON.stringify(list) });

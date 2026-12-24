@@ -53,7 +53,7 @@ const TABS = [
     sub: {
       module: {
         label: '모듈',
-        note: '온프레미스 견적의 모듈과 금액입니다. 견적 작성 · 템플릿이 이 금액을 기준단가로 씁니다. 이미 있는 모듈의 코드는 고칠 수 없습니다.',
+        note: '온프레미스 견적의 모듈과 금액입니다. 견적 작성 · 템플릿이 이 금액을 기준단가로 사용합니다. 이미 있는 모듈의 코드는 수정할 수 없습니다.',
         filter: (r) => r.category !== ROLE_CATEGORY && r.category !== DATASVC_CATEGORY && r.category !== MAINT_CATEGORY && !RATE_CATEGORIES.includes(r.category),
         fields: [
           { key: 'code', label: '코드', type: 'text', mono: true, required: true, unique: true, lockOnEdit: true, width: 170 },
@@ -120,7 +120,7 @@ const TABS = [
         label: '투입인력',
         // 역할 · 세부역할은 솔루션마다 다르다(2026-12-07 사용자 요청). 직무를 이어 두면 견적 작성에서 그 직무를 고를 때
         //   역할(견적서의 역할 칸) · 세부역할(업무 칸)을 함께 채운다. 직무 = 협회노임단가의 직무 코드(labor_role_code)
-        note: '온프레미스 견적의 투입인력(개발인건비)입니다. 직무를 이어 두면 견적 작성에서 그 직무를 고를 때 역할 · 세부역할이 함께 들어갑니다. 견적의 기준단가는 협회노임단가의 회사 기준단가를 씁니다.',
+        note: '온프레미스 견적의 투입인력(개발인건비)입니다. 직무를 연결하면 견적 작성에서 그 직무를 선택할 때 역할 · 세부역할이 함께 들어갑니다. 견적의 기준단가는 협회노임단가의 회사 기준단가를 사용합니다.',
         filter: (r) => r.category === ROLE_CATEGORY,
         fields: [
           { key: 'code', label: '코드', type: 'text', mono: true, required: true, unique: true, lockOnEdit: true, width: 170 },
@@ -138,7 +138,7 @@ const TABS = [
   },
   {
     key: 'items', label: '전체 품목', api: itemApi, scoped: true, deploymentFilter: true,
-    note: '견적 템플릿 · 견적 작성이 이 품목의 기준단가를 씁니다. 이미 있는 품목의 코드는 템플릿이 참조하므로 고칠 수 없습니다.',
+    note: '견적 템플릿 · 견적 작성이 이 품목의 기준단가를 사용합니다. 이미 있는 품목의 코드는 템플릿이 참조하므로 수정할 수 없습니다.',
     fields: [
       { key: 'code', label: '코드', type: 'text', mono: true, required: true, unique: true, lockOnEdit: true, width: 170 },
       { key: 'deployment', label: '구축형태', type: 'select', options: DEPLOYMENTS, required: true, width: 130 },
@@ -286,7 +286,7 @@ export async function renderPricing(root) {
       h('thead', {}, h('tr', {},
         h('th', { 'data-fixed': '' }, '선택'),
         ...(headCells = t.fields.map((f) => h('th', {
-          class: 'is-sortable' + (f.required ? ' req' : ''), title: '눌러서 정렬', onclick: () => toggleSort(f),
+          class: 'is-sortable' + (f.required ? ' req' : ''), title: '클릭하여 정렬', onclick: () => toggleSort(f),
         }, f.label, h('span', { class: 'ss-sortmark' })))))),
       tbody);
     pane.appendChild(h('div', { class: 'ss-gridwrap' + (t.ranges || t.classPrice ? '' : ' ss-gridwrap--fill'), style: t.note ? 'margin-top:8px' : 'margin-top:12px' }, table));
@@ -353,8 +353,8 @@ export async function renderPricing(root) {
       box.appendChild(h('div', { class: 'ss-detailbar', style: 'margin-top:0' },
         h('span', { style: 'font-size:14px;font-weight:600;color:var(--ss-ink-1);white-space:nowrap' }, `▣ ${r.orig.name} — 기업구분별 금액`),
         h('span', { class: 'ss-detailbar__note' }, editable
-          ? '견적에 들어가는 금액입니다(일반 적용율은 따로 곱하지 않습니다). 금액을 고치고 [저장]하면 기준단가 적용율(AI Platform)이 함께 바뀝니다.'
-          : '견적에 들어가는 금액입니다(기준단가 × AI 적용율, 일반 적용율은 따로 곱하지 않습니다). 비율은 기준정보 > 기준단가 적용율의 AI Platform 줄에서 고칩니다.')));
+          ? '견적에 들어가는 금액입니다(일반 적용율은 따로 곱하지 않습니다). 금액을 수정하고 [저장]하면 기준단가 적용율(AI Platform)이 함께 변경됩니다.'
+          : '견적에 들어가는 금액입니다(기준단가 × AI 적용율, 일반 적용율은 따로 곱하지 않습니다). 비율은 기준정보 > 기준단가 적용율의 AI Platform 행에서 수정합니다.')));
       box.appendChild(h('div', { class: 'ss-gridwrap', style: 'margin-top:8px;width:fit-content;max-width:100%;overflow:auto' },
         h('table', { class: 'ss-grid ss-grid--sized', style: `width:${widths.reduce((s, w) => s + w, 0)}px` },
           h('colgroup', {}, ...widths.map((w) => h('col', { style: `width:${w}px` }))),
@@ -451,7 +451,7 @@ export async function renderPricing(root) {
     const tb = h('tbody');
     const paint = () => {
       clear(tb);
-      if (!rg.list.length) { tb.appendChild(h('tr', {}, h('td', { colspan: 6, class: 'ss-cell--empty' }, '구간이 없습니다. 행추가로 넣으세요.'))); return; }
+      if (!rg.list.length) { tb.appendChild(h('tr', {}, h('td', { colspan: 6, class: 'ss-cell--empty' }, '구간이 없습니다. 행추가로 등록하세요.'))); return; }
       for (const x of rg.list) {
         const show = h('td', { style: 'color:var(--ss-ink-3)' }, rangeLabel(x, u));
         const cell = (key, money) => {
@@ -502,10 +502,10 @@ export async function renderPricing(root) {
     const out = [];
     for (let i = 0; i < list.length; i++) {
       const x = list[i];
-      if (x.min == null || x.price == null) { toast(`${name} 구간 ${i + 1}번째: 시작과 월 금액을 넣으세요.`, 'err'); return null; }
+      if (x.min == null || x.price == null) { toast(`${name} 구간 ${i + 1}번째: 시작과 월 금액을 입력하세요.`, 'err'); return null; }
       if (x.max != null && x.max < x.min) { toast(`${name} ${x.min}${u}: 끝이 시작보다 작습니다.`, 'err'); return null; }
       const next = list[i + 1];
-      if (next && (x.max == null || x.max >= next.min)) { toast(`${name}: ${x.min}${u} 구간과 ${next.min}${u} 구간이 겹칩니다.`, 'err'); return null; }
+      if (next && (x.max == null || x.max >= next.min)) { toast(`${name}: ${x.min}${u} 구간과 ${next.min}${u} 구간이 중복됩니다.`, 'err'); return null; }
       out.push({ key: rg.kind, label: rangeLabel(x, u), min_qty: x.min, max_qty: x.max, rate: null, price: x.price,
         step_price: x.max == null && x.step ? x.step : null, sort: out.length });
     }
@@ -522,7 +522,7 @@ export async function renderPricing(root) {
     }
     // 잠긴 칸(이미 있는 품목의 코드)은 글자만 보인다
     if (f.lockOnEdit && !r.isNew) {
-      return h('td', { class: 'ss-cell--link', style: 'text-align:center', title: '템플릿이 참조하는 코드라 고칠 수 없습니다' }, form[f.key] ?? '');
+      return h('td', { class: 'ss-cell--link', style: 'text-align:center', title: '템플릿이 참조하는 코드라 수정할 수 없습니다' }, form[f.key] ?? '');
     }
     if (f.type === 'checkbox') {
       return h('td', {}, h('input', { type: 'checkbox', checked: !!form[f.key], 'aria-label': f.label,
@@ -585,7 +585,7 @@ export async function renderPricing(root) {
     }
     const codes = rows.map((r) => String(r.form.code ?? '').trim()).filter(Boolean);
     const dup = codes.find((v, i) => codes.indexOf(v) !== i);
-    if (dup) return toast(`코드가 겹칩니다: ${dup}`, 'err');
+    if (dup) return toast(`코드가 중복됩니다: ${dup}`, 'err');
     if (deleted.length && !(await confirmModal({
       title: '사용 중지',
       message: `행삭제한 ${deleted.length}건은 사용 중지됩니다. 저장하시겠습니까?`,
@@ -648,7 +648,7 @@ export async function renderPricing(root) {
   };
   const sortInfo = (rows) => rows.map((r, i) => [r, i]).sort((a, b) => groupOrder(a[0].label) - groupOrder(b[0].label) || a[1] - b[1]).map(([r]) => r);
   // 기본정보 행 형식 — text(글자) | money(금액: 숫자만, 커서가 나가면 콤마). 정하지 않은 옛 행은 값이 모두 숫자면 금액
-  const INFO_TYPES = [['text', '글자'], ['money', '금액']];
+  const INFO_TYPES = [['text', '텍스트'], ['money', '금액']];
   const inferType = (values) => {
     const vs = Object.values(values || {}).map((v) => String(v ?? '').trim()).filter(Boolean);
     return vs.length && vs.every((v) => /^-?[\d,]+(\.\d+)?$/.test(v)) ? 'money' : 'text';
@@ -676,13 +676,13 @@ export async function renderPricing(root) {
   function tierVariants(m) {
     const list = sortedTiers(m);
     const name = m.form.name || m.form.code;
-    if (!list.length) { toast(`${name}: 구간별 금액의 구간을 넣으세요.`, 'err'); return null; }
+    if (!list.length) { toast(`${name}: 구간별 금액의 구간을 입력하세요.`, 'err'); return null; }
     for (let i = 0; i < list.length; i++) {
       const r = list[i];
-      if (r.min == null || r.min < 1 || r.price == null) { toast(`${name} ${i + 1}번째 구간: 시작(1 이상)과 월 금액을 넣으세요.`, 'err'); return null; }
+      if (r.min == null || r.min < 1 || r.price == null) { toast(`${name} ${i + 1}번째 구간: 시작(1 이상)과 월 금액을 입력하세요.`, 'err'); return null; }
       if (r.max != null && r.max < r.min) { toast(`${name} ${r.min}구간: 끝이 시작보다 작습니다.`, 'err'); return null; }
       const next = list[i + 1];
-      if (next && (r.max == null || r.max >= next.min)) { toast(`${name}: ${r.min}구간과 ${next.min}구간이 겹칩니다.`, 'err'); return null; }
+      if (next && (r.max == null || r.max >= next.min)) { toast(`${name}: ${r.min}구간과 ${next.min}구간이 중복됩니다.`, 'err'); return null; }
     }
     return list.map((r, i) => ({ key: 'TIER', label: tierLabel(r), min_qty: r.min, max_qty: r.max, price: r.price, sort: i }));
   }
@@ -852,7 +852,7 @@ export async function renderPricing(root) {
     return h('div', { style: 'margin-top:16px' },
       h('div', { class: 'ss-detailbar', style: 'margin-top:0' },
         h('span', { style: 'font-size:14px;font-weight:600;color:var(--ss-ink-1)' }, '▣ 퍼블릭 클라우드 정책 기본정보'),
-        h('span', { class: 'ss-detailbar__note' }, '칸을 눌러 고칩니다. 형식이 금액인 행은 숫자만 받습니다. 글자 칸의 줄바꿈은 Enter.'),
+        h('span', { class: 'ss-detailbar__note' }, '칸을 클릭하여 수정합니다. 형식이 금액인 행은 숫자만 받습니다. 텍스트 항목의 줄바꿈은 Enter.'),
         h('div', { class: 'ss-detailbar__spacer' }),
         h('button', { class: 'ss-btn ss-btn--gridrow', onclick: () => { const last = saas.info.rows[saas.info.rows.length - 1];
           saas.info.rows.push({ label: last ? last.label : '기본', sub: '', desc: '', type: 'text', values: {}, checked: false }); paintSaasBody(); } }, '행추가'),
@@ -890,22 +890,22 @@ export async function renderPricing(root) {
     };
     const txt = (svc, key, attrs = {}) => h('td', { class: 'ss-cell--input' }, h('input', { class: 'ss-cellinput', 'aria-label': key, value: svc.form[key] ?? '', ...attrs,
       onclick: (e) => e.stopPropagation(), oninput: (e) => { svc.form[key] = e.target.value; } }));
-    if (!saas.services.length) tbody.appendChild(h('tr', {}, h('td', { colspan: cols.length, class: 'ss-cell--empty' }, '서비스가 없습니다. 행추가로 넣으세요 (예: S2C, S2P).')));
+    if (!saas.services.length) tbody.appendChild(h('tr', {}, h('td', { colspan: cols.length, class: 'ss-cell--empty' }, '서비스가 없습니다. 행추가로 등록하세요 (예: S2C, S2P).')));
     for (const svc of saas.services) {
       tbody.appendChild(h('tr', {
         class: (svc === saas.pick ? 'is-selected' : '') + (svc.isNew ? ' is-new' : ''), style: 'cursor:pointer',
-        title: '눌러서 이 서비스의 구간표 보기', onclick: () => { saas.pick = svc; paintSaasBody(); },
+        title: '클릭하여 이 서비스의 구간표 보기', onclick: () => { saas.pick = svc; paintSaasBody(); },
       },
       h('td', {}, h('input', { type: 'checkbox', checked: svc.checked, 'aria-label': '선택', onclick: (e) => e.stopPropagation(), onchange: (e) => { svc.checked = e.target.checked; } })),
       // 코드는 자동 채번 — 새 행도 고치지 않는다(저장 전에는 옅게)
       h('td', { class: 'ss-cell--link', style: 'text-align:center' + (svc.isNew ? ';opacity:.7' : ''),
-        title: svc.isNew ? '자동 채번된 코드 — 저장하면 확정됩니다' : '템플릿이 참조하는 코드라 고칠 수 없습니다' }, svc.form.code),
+        title: svc.isNew ? '자동 채번된 코드 — 저장하면 확정됩니다' : '템플릿이 참조하는 코드라 수정할 수 없습니다' }, svc.form.code),
       txt(svc, 'name'), detail(svc)));
     }
     return h('div', { style: 'margin-top:16px' },
       h('div', { class: 'ss-detailbar', style: 'margin-top:0' },
         h('span', { style: 'font-size:14px;font-weight:600;color:var(--ss-ink-1);white-space:nowrap' }, '▣ 서비스'),
-        h('span', { class: 'ss-detailbar__note' }, '누르면 아래에 구간표(구간 월 사용료)가 나옵니다.'),
+        h('span', { class: 'ss-detailbar__note' }, '클릭하면 아래에 구간표(구간 월 사용료)가 표시됩니다.'),
         h('div', { class: 'ss-detailbar__spacer' }),
         h('button', { class: 'ss-btn ss-btn--gridrow', onclick: () => {
           const svc = { orig: null, form: { code: nextSvcCode(), name: '', unit: 'User/월', base_price: null, sort: saas.services.length + 1 },
@@ -936,7 +936,7 @@ export async function renderPricing(root) {
     const tbody = h('tbody');
     const paint = () => {
       clear(tbody);
-      if (!list.length) { tbody.appendChild(h('tr', {}, h('td', { colspan: 7, class: 'ss-cell--empty' }, '구간이 없습니다. 행추가로 넣으세요.'))); return; }
+      if (!list.length) { tbody.appendChild(h('tr', {}, h('td', { colspan: 7, class: 'ss-cell--empty' }, '구간이 없습니다. 행추가로 등록하세요.'))); return; }
       for (const r of list) {
         const show = h('td', { style: 'color:var(--ss-ink-3)' });
         const sync = () => { show.textContent = r.min == null ? '' : r.max == null ? `${r.min}${unit} 이상` : r.max === r.min ? `${r.min}${unit}` : `${r.min}~${r.max}${unit}`; };
@@ -993,7 +993,7 @@ export async function renderPricing(root) {
       return h('td', { class: 'ss-cell--input' }, ta);
     };
     const tbody = h('tbody');
-    if (!saas.modules.length) tbody.appendChild(h('tr', {}, h('td', { colspan: 7 + svcs.length, class: 'ss-cell--empty' }, '모듈이 없습니다. 행추가로 넣으세요 (예: Poa Sourcing™).')));
+    if (!saas.modules.length) tbody.appendChild(h('tr', {}, h('td', { colspan: 7 + svcs.length, class: 'ss-cell--empty' }, '모듈이 없습니다. 행추가로 등록하세요 (예: Poa Sourcing™).')));
     for (const m of saas.modules) {
       const priced = m.mode === 'PRICED';
       const tiered = m.mode === 'TIERED';
@@ -1003,7 +1003,7 @@ export async function renderPricing(root) {
       tbody.appendChild(h('tr', { class: m.isNew ? 'is-new' : '' },
         h('td', {}, h('input', { type: 'checkbox', checked: m.checked, 'aria-label': '선택', onchange: (e) => { m.checked = e.target.checked; } })),
         h('td', { class: 'ss-cell--link', style: 'text-align:center' + (m.isNew ? ';opacity:.7' : ''),
-          title: m.isNew ? '자동 채번된 코드 — 저장하면 확정됩니다' : '템플릿 · 견적이 참조하는 코드라 고칠 수 없습니다' }, m.form.code),
+          title: m.isNew ? '자동 채번된 코드 — 저장하면 확정됩니다' : '템플릿 · 견적이 참조하는 코드라 수정할 수 없습니다' }, m.form.code),
         h('td', { class: 'ss-cell--input' }, h('input', { class: 'ss-cellinput', 'aria-label': '모듈', value: m.form.name, style: 'font-weight:600',
           oninput: (e) => { m.form.name = e.target.value; } })),
         area(m, 'spec', '세부기능 (줄바꿈은 Enter)'),
@@ -1060,7 +1060,7 @@ export async function renderPricing(root) {
     const tbody = h('tbody');
     const paint = () => {
       clear(tbody);
-      if (!list.length) { tbody.appendChild(h('tr', {}, h('td', { colspan: 5, class: 'ss-cell--empty' }, '구간이 없습니다. 행추가로 넣으세요.'))); return; }
+      if (!list.length) { tbody.appendChild(h('tr', {}, h('td', { colspan: 5, class: 'ss-cell--empty' }, '구간이 없습니다. 행추가로 등록하세요.'))); return; }
       for (const r of list) {
         const show = h('td', { style: 'text-align:center;color:var(--ss-ink-3)' });
         const sync = () => { show.textContent = tierLabel(r); };
@@ -1077,7 +1077,7 @@ export async function renderPricing(root) {
     return h('div', { style: 'margin-top:20px' },
       h('div', { class: 'ss-detailbar', style: 'margin-top:0' },
         h('span', { style: 'font-size:14px;font-weight:600;color:var(--ss-ink-1);white-space:nowrap' }, `▣ ${m.form.name || m.form.code} — 구간별 금액`),
-        h('span', { class: 'ss-detailbar__note' }, '시작 · 끝은 요금 구간의 차수입니다(1 = 첫 구간). 끝을 비우면 그 구간 이상 전부, 어디에도 들지 않는 구간은 견적에서 금액을 직접 넣습니다.'),
+        h('span', { class: 'ss-detailbar__note' }, '시작 · 끝은 요금 구간의 차수입니다(1 = 첫 구간). 끝을 입력하지 않으면 그 구간 이상 전부, 어디에도 들지 않는 구간은 견적에서 금액을 직접 입력합니다.'),
         h('div', { class: 'ss-detailbar__spacer' }),
         h('button', { class: 'ss-btn ss-btn--gridrow', onclick: () => {
           const last = sortedTiers(m).pop();
@@ -1106,10 +1106,10 @@ export async function renderPricing(root) {
       const list = [...svc.lists[k]].sort((a, b) => (a.min ?? 0) - (b.min ?? 0));
       for (let i = 0; i < list.length; i++) {
         const r = list[i];
-        if (r.min == null || r.price == null) { toast(`${name} ${label} ${i + 1}번째: 시작과 월 금액을 넣으세요.`, 'err'); return null; }
+        if (r.min == null || r.price == null) { toast(`${name} ${label} ${i + 1}번째: 시작과 월 금액을 입력하세요.`, 'err'); return null; }
         if (r.max != null && r.max < r.min) { toast(`${name} ${label} ${r.min}${unit}: 끝이 시작보다 작습니다.`, 'err'); return null; }
         const next = list[i + 1];
-        if (next && (r.max == null || r.max >= next.min)) { toast(`${name} ${label}: ${r.min}${unit} 구간과 ${next.min}${unit} 구간이 겹칩니다.`, 'err'); return null; }
+        if (next && (r.max == null || r.max >= next.min)) { toast(`${name} ${label}: ${r.min}${unit} 구간과 ${next.min}${unit} 구간이 중복됩니다.`, 'err'); return null; }
         variants.push({ key: k, label: r.max == null ? `${r.min}${unit} 이상` : r.max === r.min ? `${r.min}${unit}` : `${r.min}~${r.max}${unit}`,
           min_qty: r.min, max_qty: r.max, price: r.price,
           step_price: r.max == null && r.step ? r.step : null, step_unit: r.max == null && r.step && r.stepUnit > 1 ? r.stepUnit : null, sort: variants.length });
@@ -1131,9 +1131,9 @@ export async function renderPricing(root) {
     const wrap = h('div', { style: 'margin-top:16px' },
       h('div', { class: 'ss-detailbar', style: 'margin-top:0' },
         h('span', { style: 'font-size:14px;font-weight:600;color:var(--ss-ink-1);white-space:nowrap' }, '▣ 퍼블릭 클라우드 견적조건'),
-        h('span', { class: 'ss-detailbar__note' }, '조회만 합니다. 이 솔루션 퍼블릭 클라우드 템플릿이 쓰는 견적조건 문구입니다. 문장은 기준정보 > 견적조건 문구에서 고칩니다.'),
+        h('span', { class: 'ss-detailbar__note' }, '조회만 합니다. 이 솔루션 퍼블릭 클라우드 템플릿이 사용하는 견적조건 문구입니다. 문장은 기준정보 > 견적조건 문구에서 수정합니다.'),
         h('div', { class: 'ss-detailbar__spacer' }),
-        h('button', { class: 'ss-btn ss-btn--gridrow', onclick: () => { location.hash = '#/conditions'; } }, '견적조건 문구에서 고치기')));
+        h('button', { class: 'ss-btn ss-btn--gridrow', onclick: () => { location.hash = '#/conditions'; } }, '견적조건 문구에서 수정')));
     const list = h('div', {}, h('div', { class: 'ss-cell--empty', style: 'padding:16px' }, '불러오는 중...'));
     wrap.appendChild(list);
     (async () => {
@@ -1196,14 +1196,14 @@ export async function renderPricing(root) {
         title: '가격정책 저장 — 새 버전',
         body: h('div', { style: 'display:flex;flex-direction:column;gap:10px;min-width:460px' },
           h('div', { style: 'font-size:12px;color:var(--ss-ink-3)' },
-            `지금 버전: ${saas.policy.current ? saas.policy.current.version : '없음'} — 저장하면 정책 전체가 새 버전으로 이력에 남습니다.`),
+            `현재 버전: ${saas.policy.current ? saas.policy.current.version : '없음'} — 저장하면 정책 전체가 새 버전으로 이력에 남습니다.`),
           h('label', { style: 'display:flex;gap:8px;align-items:center;font-size:13px' }, h('span', { style: 'width:70px' }, '버전'), ver),
           h('label', { style: 'display:flex;gap:8px;align-items:center;font-size:13px' }, h('span', { style: 'width:70px' }, '변경 내용'), note)),
         footer: [
           h('button', { class: 'btn', onclick: () => { m.close(); resolve(null); } }, '취소'),
           h('button', { class: 'btn btn-primary', onclick: () => {
             const v = ver.value.trim();
-            if (!v) return toast('버전을 넣으세요.', 'err');
+            if (!v) return toast('버전을 입력하세요.', 'err');
             if (saas.policy.history.some((x) => x.version === v)) return toast(`${v} 버전이 이미 있습니다.`, 'err');
             m.close();
             resolve({ version: v, note: note.value.trim() });
@@ -1222,15 +1222,15 @@ export async function renderPricing(root) {
     for (const svc of todo) {
       if (!String(svc.form.code || '').trim() || !String(svc.form.name || '').trim()) {
         saas.pick = svc; paintSaasBody();
-        return toast('서비스의 코드와 서비스명을 넣으세요.', 'err');
+        return toast('서비스의 코드와 서비스명을 입력하세요.', 'err');
       }
     }
     const dup = codes.find((v, i) => v && codes.indexOf(v) !== i);
-    if (dup) return toast(`코드가 겹칩니다: ${dup}`, 'err');
+    if (dup) return toast(`코드가 중복됩니다: ${dup}`, 'err');
     const modTodo = saas.modules.filter(modChanged);
-    if (saas.modules.some((m) => !String(m.form.name || '').trim())) { saasPart = 'module'; paintSaasBody(); return toast('모듈 이름을 넣으세요.', 'err'); }
+    if (saas.modules.some((m) => !String(m.form.name || '').trim())) { saasPart = 'module'; paintSaasBody(); return toast('모듈 이름을 입력하세요.', 'err'); }
     const noPrice = saas.modules.find((m) => m.mode === 'PRICED' && !(m.form.base_price > 0));
-    if (noPrice) { saasPart = 'module'; paintSaasBody(); return toast(`별도 금액 모듈의 기준단가를 넣으세요: ${noPrice.form.name}`, 'err'); }
+    if (noPrice) { saasPart = 'module'; paintSaasBody(); return toast(`별도 금액 모듈의 기준단가를 입력하세요: ${noPrice.form.name}`, 'err'); }
     // 구간별 금액 — 구간표 검사. 구간이 바뀐 모듈만 variants 를 보낸다(구간별 금액을 그만두면 TIER 를 비운다)
     const tierPlan = new Map();
     for (const m of modTodo) {
@@ -1325,7 +1325,7 @@ export async function renderPricing(root) {
         next.push(it);
         if (!svcCodes.has(it.item_code)) continue;
         const gone = snap.deletedSvc.find((x) => x.code === it.item_code);
-        if (gone) { warns.push(`사용 중지된 서비스 '${gone.name}' 를 씁니다 — 템플릿 화면에서 바꾸세요`); continue; }
+        if (gone) { warns.push(`사용 중지된 서비스 '${gone.name}' 를 사용합니다 — 템플릿 화면에서 변경하세요`); continue; }
         const was = items.filter((x) => x.block_code === it.block_code && isMod(x.item_code));
         for (const m of snap.modules.filter((x) => x.mode !== 'OPTION' && x.services.includes(it.item_code))) {
           const qty = m.mode === 'PRICED' ? 1 : 0;
@@ -1334,7 +1334,7 @@ export async function renderPricing(root) {
           else if (Number(old.qty_default) !== qty) changes.push(`${m.name} 수량 ${old.qty_default} → ${qty}`);
           next.push({ block_code: it.block_code, item_code: m.code, qty_default: qty, band_key: null, band_qty: null });
         }
-        for (const x of was) if (!next.some((y) => y.block_code === x.block_code && y.item_code === x.item_code)) changes.push(`${modName(x.item_code)} 빼기`);
+        for (const x of was) if (!next.some((y) => y.block_code === x.block_code && y.item_code === x.item_code)) changes.push(`${modName(x.item_code)} 제외`);
       }
       // 순서만 다른 경우도 맞춘다(바뀐 내용이 없으면 창에 올리지 않는다)
       if (!changes.length && !warns.length) continue;
@@ -1352,10 +1352,10 @@ export async function renderPricing(root) {
       title: '템플릿 변경 확인',
       body: h('div', { style: 'display:flex;flex-direction:column;gap:10px' },
         h('div', { style: 'font-size:12.5px;line-height:1.6;color:var(--ss-ink-2)' },
-          '바뀐 가격정책에 맞춰 바꿔야 하는 퍼블릭 클라우드 템플릿입니다.', h('br'), '체크한 템플릿만 바꾸며, 이미 저장된 견적은 바뀌지 않습니다.'),
+          '변경된 가격정책에 맞춰 변경이 필요한 퍼블릭 클라우드 템플릿입니다.', h('br'), '체크한 템플릿만 변경하며, 이미 저장된 견적은 변경되지 않습니다.'),
         h('table', { class: 'ss-grid', style: 'width:100%;table-layout:fixed' },
           h('colgroup', {}, h('col', { style: 'width:60px' }), h('col', { style: 'width:240px' }), h('col', {})),
-          h('thead', {}, h('tr', {}, h('th', {}, '반영'), h('th', {}, '템플릿'), h('th', {}, '바뀌는 내용'))),
+          h('thead', {}, h('tr', {}, h('th', {}, '반영'), h('th', {}, '템플릿'), h('th', {}, '변경되는 내용'))),
           tbody)),
       footer: [
         h('button', { class: 'btn', onclick: () => m.close() }, '나중에'),
@@ -1365,9 +1365,9 @@ export async function renderPricing(root) {
           let n = 0;
           try {
             for (const pl of todo) { await api.updateTemplate(pl.t.id ?? pl.d.template.id, templatePayload(pl.d.template, pl.d.blocks, pl.items, pl.d.labor)); n++; }
-            toast(`템플릿 ${n}개를 바꿨습니다.`, 'ok');
+            toast(`템플릿 ${n}개를 변경했습니다.`, 'ok');
             m.close();
-          } catch (err) { toast(`${n}개 바꾼 뒤 실패: ${err.message}`, 'err'); }
+          } catch (err) { toast(`${n}개 변경한 뒤 실패: ${err.message}`, 'err'); }
         } }, '템플릿에 반영'),
       ],
     });

@@ -205,7 +205,7 @@ public class MasterController {
         if (name.isEmpty()) throw new ApiException(HttpStatus.BAD_REQUEST, "REQUIRED", "고객사명을 입력하세요.");
         Map<String, Object> dup = db.first("SELECT code FROM sq_mst_customer WHERE REPLACE(name, ' ', '') = ? AND active <> 0",
                 name.replace(" ", ""));
-        if (dup != null) throw new ApiException(HttpStatus.CONFLICT, "DUPLICATE", "이미 등록된 고객사입니다 (" + dup.get("code") + "). 목록에서 고르세요.");
+        if (dup != null) throw new ApiException(HttpStatus.CONFLICT, "DUPLICATE", "이미 등록된 고객사입니다 (" + dup.get("code") + "). 목록에서 선택하세요.");
         Map<String, Object> row = new LinkedHashMap<>();
         row.put("code", nextCustomerCode());
         row.put("name", name);

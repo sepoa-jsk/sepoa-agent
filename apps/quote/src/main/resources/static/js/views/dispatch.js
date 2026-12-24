@@ -15,7 +15,7 @@ export async function renderDispatch(root) {
   const today = new Date();
   const from = h('input', { type: 'date', class: 'ss-input', value: ymd(new Date(today.getFullYear(), today.getMonth() - 1, today.getDate())), 'aria-label': '시작일' });
   const to = h('input', { type: 'date', class: 'ss-input', value: ymd(today), 'aria-label': '종료일' });
-  const q = h('input', { placeholder: '견적번호 · 수신처 · 받는 사람', 'aria-label': '검색', onkeydown: (e) => { if (e.key === 'Enter') load(); } });
+  const q = h('input', { placeholder: '견적번호 · 수신처 · 수신자', 'aria-label': '검색', onkeydown: (e) => { if (e.key === 'Enter') load(); } });
   root.appendChild(h('div', { class: 'ss-edithead' },
     h('div', { class: 'ss-edithead__fields', style: 'grid-template-columns:140px 14px 140px 260px;align-items:center' },
       from, h('span', { style: 'text-align:center' }, '~'), to,
@@ -24,8 +24,8 @@ export async function renderDispatch(root) {
   const summary = h('div', { class: 'ss-detailbar', style: 'margin-top:12px' });
   root.appendChild(summary);
 
-  const COLS = [['발송일시', 130], ['견적번호', 140], ['수신처', 170], ['받는 사람', 230], ['참조', 180], ['제목', 300],
-    ['첨부', 90], ['결과', 80], ['보낸 사람', 90], ['견적 상태', 80], ['실패 사유', 260]];
+  const COLS = [['발송일시', 130], ['견적번호', 140], ['수신처', 170], ['수신자', 230], ['참조', 180], ['제목', 300],
+    ['첨부', 90], ['결과', 80], ['발신자', 90], ['견적 상태', 80], ['실패 사유', 260]];
   const tbody = h('tbody');
   const table = h('table', { class: 'ss-grid ss-grid--sized', style: `width:${COLS.reduce((a, [, w]) => a + w, 0)}px` },
     h('colgroup', {}, ...COLS.map(([, w]) => h('col', { style: `width:${w}px` }))),

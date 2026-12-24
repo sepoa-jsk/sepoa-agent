@@ -232,7 +232,7 @@ public class LaborRateController {
             if (code.isEmpty() || !QuoteCalc.truthy(r.get("role_name")) || Double.isNaN(md) || md <= 0) {
                 throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_ROW", (i + 1) + "번째 행: 직무코드 · 직무명 · 노임단가를 확인하세요.");
             }
-            if (!codes.add(code)) throw new ApiException(HttpStatus.BAD_REQUEST, "DUPLICATE_CODE", "직무코드가 겹칩니다: " + code);
+            if (!codes.add(code)) throw new ApiException(HttpStatus.BAD_REQUEST, "DUPLICATE_CODE", "직무코드가 중복됩니다: " + code);
         }
         Map<String, Object> yr = db.first("SELECT id FROM sq_labor_rate_years WHERE `year` = ?", y);
         boolean created = yr == null;

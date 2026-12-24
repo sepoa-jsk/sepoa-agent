@@ -99,7 +99,7 @@ export async function renderStep1(root, state, wiz) {
   if (await syncPurpose(wiz)) return renderStep1(root, wiz.get(), wiz);
 
   // 근거 메일 — 붙여넣으면 고객 정보를 뽑아 빈 칸에만 채운다(이미 넣은 값은 둔다). 링크는 저장만 한다(메일 시스템에서 읽어 오지 못한다)
-  const mailText = h('textarea', { class: 'input', placeholder: '고객사에서 온 메일을 그대로 복사해 붙여넣으세요. 보낸 사람 · 연락처 · 이메일을 읽어 위 고객 · 견적 정보의 빈 칸에 채웁니다.',
+  const mailText = h('textarea', { class: 'input', placeholder: '고객사에서 온 메일을 그대로 복사해 붙여넣으세요. 발신자 · 연락처 · 이메일을 읽어 위 고객 · 견적 정보의 빈 칸에 입력합니다.',
     style: 'width:100%;height:120px;padding:8px 9px;line-height:1.6;resize:vertical;font-size:12px', readonly: !!wiz.readOnly });
   mailText.value = b.mail_text || '';
   mailText.addEventListener('change', async () => {
@@ -112,12 +112,12 @@ export async function renderStep1(root, state, wiz) {
     for (const [from, to] of map) if (got[from] && !String(cur[to] || '').trim()) fill[to] = got[from];
     const names = map.filter(([, to]) => fill[to]).map(([, , label]) => label);
     if (!names.length) {
-      toast(Object.keys(got).length ? '메일에서 찾은 정보의 칸이 이미 채워져 있어 그대로 두었습니다.' : '메일에서 고객 정보를 찾지 못했습니다. 직접 입력하세요.', 'err');
+      toast(Object.keys(got).length ? '메일에서 찾은 정보의 항목이 이미 입력되어 있어 변경하지 않았습니다.' : '메일에서 고객 정보를 찾지 못했습니다. 직접 입력하세요.', 'err');
       return;
     }
     wiz.patch({ basic: fill });
     await syncPurpose(wiz);
-    toast(`메일에서 ${names.join(' · ')}을(를) 채웠습니다.`, 'ok');
+    toast(`메일에서 ${names.join(' · ')}을(를) 입력했습니다.`, 'ok');
     renderStep1(root, wiz.get(), wiz);
   });
 
@@ -141,8 +141,8 @@ export async function renderStep1(root, state, wiz) {
   // 고객 · 영업 연락처가 한 카드에 같이 있어 라벨에 '고객' · '영업' 을 붙여 구분한다
   root.appendChild(h('div', { class: 'card', style: 'margin-bottom:14px' },
     h('div', { class: 'card-h' }, h('h2', {}, '견적 기본정보'),
-      h('span', { class: 'sub' }, '[고객사 선택] 으로 고르면 고객 담당자 · 연락처 · 이메일 · 기업구분 · 채널까지 채워집니다'),
-      h('span', { class: 'sp' }), h('span', { class: 'req-note' }, h('b', {}, '*'), ' 표시는 꼭 입력해야 다음 단계로 갈 수 있습니다')),
+      h('span', { class: 'sub' }, '[고객사 선택]에서 선택하면 고객 담당자 · 연락처 · 이메일 · 기업구분 · 채널까지 자동 입력됩니다'),
+      h('span', { class: 'sp' }), h('span', { class: 'req-note' }, h('b', {}, '*'), ' 표시는 필수 입력 항목입니다')),
     h('div', { class: 'card-b', style: 'display:grid;grid-template-columns:repeat(4,1fr);gap:0 14px' },
       // 직접 입력하거나 [고객사 선택] 팝업(고객사 마스터)에서 골라 담당자 · 연락처 · 이메일까지 채운다
       fld(b.channel === 'AGENCY' ? '수신처 (원청사)' : '수신처 (고객사명)', h('div', { style: 'display:flex;gap:6px' }, inp('customer_name', { ph: '예) 솔브레인' }),
@@ -174,10 +174,10 @@ export async function renderStep1(root, state, wiz) {
       fld('결제조건', inp('pay_terms')),
       fld('설치완료', inp('install_note')),
       // 영업 담당(우리 쪽) — 로그인한 사용자 정보로 채운다. 연락처는 사용자 정보에 없어 직접 넣는다
-      fld('영업 담당자', inp('rep_name', { ph: '예) 홍길동 책임' }), '로그인한 사용자 정보로 채워집니다'),
+      fld('영업 담당자', inp('rep_name', { ph: '예) 홍길동 책임' }), '로그인한 사용자 정보로 자동 입력됩니다'),
       fld('영업 연락처', inp('rep_phone', { ph: '예) 010-0000-0000' })),
       fld('영업 이메일', inp('rep_email', { ph: '예) name@sepoasoft.co.kr' })),
-      h('div', { 'data-keep': '' }, fld('상태', wiz.statusSelect(), wiz.readOnly ? '상세에서도 바로 바뀝니다' : null)),
+      h('div', { 'data-keep': '' }, fld('상태', wiz.statusSelect(), wiz.readOnly ? '상세에서도 바로 변경됩니다' : null)),
       // 2차 이상 — 차수 추가 때 넣은 사유(읽기 전용)
       state.revision > 1 ? h('div', { style: 'grid-column:1 / -1' }, fld(`차수 추가 사유 (${state.revision}차)`, ro(state.revisionReason || '-'))) : null)));
 
@@ -195,7 +195,7 @@ export async function renderStep1(root, state, wiz) {
       // 근거 메일 — 이 견적의 근거(고객 요청 메일). 링크와 본문 둘 다 저장한다(V14)
       h('div', { style: 'padding:12px 0' },
         h('div', { style: 'font-size:12.5px;font-weight:700;color:var(--text-1);margin-bottom:8px' }, '근거 메일',
-          h('span', { style: 'font-weight:400;color:var(--text-3);margin-left:8px' }, '링크가 안 되면 본문을 붙여넣으세요 — 본문에서 고객 정보를 읽어 위의 빈 칸에 채웁니다')),
+          h('span', { style: 'font-weight:400;color:var(--text-3);margin-left:8px' }, '링크가 안 되면 본문을 붙여넣으세요 — 본문에서 고객 정보를 읽어 위의 빈 칸에 입력합니다')),
         fld('메일 링크', inp('mail_url', { ph: '예) https://mail.google.com/mail/u/0/#inbox/…' }), '링크는 저장만 합니다'),
         fld('메일 본문', mailText)),
       // 고객 전달 파일 — RFP · 요청서 · 사양서 등 고객사가 보낸 파일(V18 kind = CUSTOMER). 예전 'RFP 분석(준비 중)' 자리
@@ -247,7 +247,7 @@ function maintCard(root, state, wiz, inp) {
         // 고객 정보는 비어 있을 때만 원 견적에서 가져온다
         ...(String(cur.customer_name || '').trim() ? {} : { customer_name: quote.customer_name || '', customer_contact: quote.customer_contact || '' }),
       } });
-      if (!supply) toast(`${quote.quote_no} 에 솔루션 견적 금액이 없습니다. 솔루션 공급가를 직접 넣으세요.`, 'err');
+      if (!supply) toast(`${quote.quote_no} 에 솔루션 견적 금액이 없습니다. 솔루션 공급가를 직접 입력하세요.`, 'err');
       rerender();
     },
   });
@@ -268,7 +268,7 @@ function maintCard(root, state, wiz, inp) {
   cells.push(fld('유지보수 시작일', fromInp), fld('유지보수 종료일', inp('maint_to', { type: 'date' })));
   return h('div', { class: 'card', style: 'margin-bottom:14px' },
     h('div', { class: 'card-h' }, h('h2', {}, '유지보수 기준'),
-      h('span', { class: 'page-sub', style: 'flex:1' }, '원 견적이 시스템에 없으면 견적서 파일(PDF)을 올려 금액을 읽어 올 수 있습니다'),
+      h('span', { class: 'page-sub', style: 'flex:1' }, '원 견적이 시스템에 없으면 견적서 파일(PDF)을 등록해 금액을 읽어 올 수 있습니다'),
       h('button', { class: 'btn', disabled: !!wiz.readOnly, onclick: () => pickMaintFile(wiz, rerender) }, '파일로 불러오기')),
     h('div', { class: 'card-b', style: 'display:grid;grid-template-columns:repeat(4,1fr);gap:0 14px' }, ...cells));
 }
@@ -304,22 +304,22 @@ function filesCard(state, wiz, opts = {}) {
     if (!state.quoteId) {
       const add = files.filter((f) => {
         if (f.size <= MAX_MB * 1048576) return true;
-        toast(`${f.name} — ${MAX_MB}MB 를 넘어 담지 못했습니다.`, 'err');
+        toast(`${f.name} — ${MAX_MB}MB 를 넘어 추가하지 못했습니다.`, 'err');
         return false;
       }).map((file) => ({ file, kind, key: Date.now() + Math.random() }));
       if (!add.length) return;
       state.pendingFiles = [...(state.pendingFiles || []), ...add];
       wiz.patch({});
-      toast(`${add.length}개 파일을 담았습니다. 임시저장하면 함께 올라갑니다.`, 'ok');
+      toast(`${add.length}개 파일을 추가했습니다. 임시저장하면 함께 등록됩니다.`, 'ok');
       paint();
       return;
     }
     let ok = 0;
     for (const f of files) {
-      if (f.size > MAX_MB * 1048576) { toast(`${f.name} — ${MAX_MB}MB 를 넘어 올리지 못했습니다.`, 'err'); continue; }
+      if (f.size > MAX_MB * 1048576) { toast(`${f.name} — ${MAX_MB}MB 를 넘어 등록하지 못했습니다.`, 'err'); continue; }
       try { await http.uploadQuoteFile(state.quoteId, f, kind); ok++; } catch (err) { toast(`${f.name} — ${err.message}`, 'err'); }
     }
-    if (ok) toast(`${ok}개 파일을 올렸습니다.`, 'ok');
+    if (ok) toast(`${ok}개 파일을 등록했습니다.`, 'ok');
     paint();
   }
   const picker = h('input', { type: 'file', multiple: true, style: 'display:none', onchange: () => {
@@ -335,8 +335,8 @@ function filesCard(state, wiz, opts = {}) {
       const mine = (state.pendingFiles || []).filter((p) => p.kind === kind);
       if (!mine.length) {
         list.replaceChildren(h('div', { class: 'hint', style: 'padding:6px 0' }, kind === 'CUSTOMER'
-          ? 'RFP · 요청서 · 사양서 등 고객사가 보낸 파일을 이 칸에 끌어 놓거나 [파일 추가] 로 담으세요. 임시저장하면 함께 올라갑니다.'
-          : '파일을 이 칸에 끌어 놓거나 [파일 추가] 로 담으세요. 임시저장하면 함께 올라갑니다.'));
+          ? 'RFP · 요청서 · 사양서 등 고객사가 보낸 파일을 이 칸에 드래그하거나 [파일 추가] 로 추가하세요. 임시저장하면 함께 등록됩니다.'
+          : '파일을 이 칸에 드래그하거나 [파일 추가] 로 추가하세요. 임시저장하면 함께 등록됩니다.'));
         return;
       }
       list.replaceChildren(h('table', { class: 'grid', style: 'width:100%' },
@@ -345,13 +345,13 @@ function filesCard(state, wiz, opts = {}) {
         h('tbody', {}, ...mine.map((p) => h('tr', {},
           h('td', {}, h('span', { style: 'font-weight:600' }, p.file.name)),
           h('td', { class: 'num' }, sizeText(p.file.size)),
-          h('td', { style: 'color:#B54708' }, '저장 전 — 임시저장하면 올라갑니다'),
+          h('td', { style: 'color:#B54708' }, '저장 전 — 임시저장하면 등록됩니다'),
           h('td', { style: 'text-align:right;white-space:nowrap' },
             canEdit ? h('button', { class: 'btn btn-sm btn-danger', onclick: () => {
               state.pendingFiles = (state.pendingFiles || []).filter((x) => x.key !== p.key);
               wiz.patch({});
               paint();
-            } }, '빼기') : null))))));
+            } }, '제외') : null))))));
       return;
     }
     let files = [];
@@ -359,12 +359,12 @@ function filesCard(state, wiz, opts = {}) {
     catch (err) { list.replaceChildren(h('div', { class: 'hint', style: 'padding:6px 0' }, err.message)); return; }
     if (!files.length) {
       list.replaceChildren(h('div', { class: 'hint', style: 'padding:6px 0' }, kind === 'CUSTOMER'
-        ? 'RFP · 요청서 · 사양서 등 고객사가 보낸 파일을 이 칸에 끌어 놓거나 [파일 추가] 로 올리세요.' : '첨부한 파일이 없습니다.'));
+        ? 'RFP · 요청서 · 사양서 등 고객사가 보낸 파일을 이 칸에 드래그하거나 [파일 추가] 로 등록하세요.' : '첨부한 파일이 없습니다.'));
       return;
     }
     list.replaceChildren(h('table', { class: 'grid', style: 'width:100%' },
       h('thead', {}, h('tr', {}, h('th', {}, '파일명'), h('th', { class: 'num', style: 'width:90px' }, '크기'),
-        h('th', { style: 'width:110px' }, '올린 사람'), h('th', { style: 'width:150px' }, '올린 날'), h('th', { style: 'width:150px' }))),
+        h('th', { style: 'width:110px' }, '등록자'), h('th', { style: 'width:150px' }, '등록일'), h('th', { style: 'width:150px' }))),
       h('tbody', {}, ...files.map((f) => h('tr', {},
         h('td', {}, h('a', { href: http.quoteFileUrl(state.quoteId, f.id), 'data-keep': '', style: 'color:var(--ss-link);font-weight:600' }, f.file_name)),
         h('td', { class: 'num' }, sizeText(Number(f.size) || 0)),
@@ -373,13 +373,13 @@ function filesCard(state, wiz, opts = {}) {
         h('td', { style: 'text-align:right;white-space:nowrap' },
           h('a', { class: 'btn btn-sm', 'data-keep': '', href: http.quoteFileUrl(state.quoteId, f.id) }, '내려받기'),
           canEdit ? h('button', { class: 'btn btn-sm btn-danger', style: 'margin-left:4px', onclick: async () => {
-            if (!(await confirmModal({ title: `${what} 삭제`, danger: true, okLabel: '삭제', message: `${f.file_name} 파일을 지웁니다. 되돌릴 수 없습니다.` }))) return;
+            if (!(await confirmModal({ title: `${what} 삭제`, danger: true, okLabel: '삭제', message: `${f.file_name} 파일을 삭제합니다. 되돌릴 수 없습니다.` }))) return;
             try { await http.deleteQuoteFile(state.quoteId, f.id); toast('삭제했습니다.', 'ok'); } catch (err) { toast(err.message, 'err'); }
             paint();
           } }, '삭제') : null))))));
   }
   paint();
-  const dropNote = canEdit ? ' · 파일을 이 칸에 끌어 놓아도 됩니다' : '';
+  const dropNote = canEdit ? ' · 파일을 이 칸에 드래그해도 됩니다' : '';
   const card = opts.embed
     // 근거 자료 카드 안의 구획 — 제목 줄(이름 · 설명 · 파일 추가) + 점선 상자(목록). 점선 상자째 놓는 곳
     ? h('div', { style: 'padding:14px 0 16px;border-top:1px dashed var(--line)' },

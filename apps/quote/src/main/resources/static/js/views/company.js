@@ -30,7 +30,7 @@ export async function renderCompany(root) {
     const payload = Object.fromEntries(COMPANY_KEYS.map(([k]) => [k, inputs[k].value.trim()]));
     try {
       await api.putSettings(payload);
-      toast('저장되었습니다. 새로 만드는 견적서부터 반영됩니다.', 'ok');
+      toast('저장되었습니다. 새로 생성하는 견적서부터 반영됩니다.', 'ok');
     } catch (err) { toast(err.message, 'err'); }
   }
 

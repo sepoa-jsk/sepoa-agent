@@ -147,7 +147,7 @@ export async function renderUsers(root) {
       chips.appendChild(h('span', { class: 'ss-chip' }, label,
         h('span', { style: 'cursor:pointer', title: '제거', html: '&times;', onclick: () => { off(); paint(); } })));
     }
-    chips.appendChild(h('span', { style: 'cursor:pointer', title: '전체 지우기', html: '&#9003;', onclick: () => {
+    chips.appendChild(h('span', { style: 'cursor:pointer', title: '전체 해제', html: '&#9003;', onclick: () => {
       Object.assign(filter, { q: '', admin: '', dept: '', role: '', active: '' });
       qInput.value = ''; adminSel.value = ''; deptSel.value = ''; roleSel.value = '';
       paint();
@@ -203,8 +203,8 @@ export async function renderUsers(root) {
     clear(gridBox).appendChild(table);
     resizableColumns(table, `quote2:user-cols:${org ? 'org' : 'base'}`);
     clear(note).append(h('span', { class: 'ss-detailbar__note' }, org
-      ? '계정은 처음 로그인할 때 생깁니다. 사용을 중지하면 로그인할 수 없습니다. 바꾼 권한은 그 사람이 다시 로그인하면 반영됩니다.'
-      : '부서 · 직위 · 업무 역할 · 사용 칸은 DB 변경(V10) 적용 후 나옵니다. 지금은 관리자 여부만 고칠 수 있습니다.'),
+      ? '계정은 처음 로그인할 때 생성됩니다. 사용을 중지하면 로그인할 수 없습니다. 변경한 권한은 해당 사용자가 다시 로그인하면 반영됩니다.'
+      : '부서 · 직위 · 업무 역할 · 사용 칸은 DB 변경(V10) 적용 후 표시됩니다. 현재는 관리자 여부만 수정할 수 있습니다.'),
     h('div', { class: 'ss-detailbar__spacer' }),
     h('span', { class: 'ss-detailbar__count' }, h('b', {}, String(list.length)), ' 건'));
   }

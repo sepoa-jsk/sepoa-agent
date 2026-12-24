@@ -106,10 +106,10 @@ public class ConditionController {
     @Access(Level.ADMIN)
     public Map<String, Object> delete(@PathVariable String code) {
         Map<String, Object> used = db.first("SELECT code FROM sq_quote_templates WHERE condition_set = ? LIMIT 1", code);
-        if (used != null) throw new ApiException(HttpStatus.CONFLICT, "IN_USE", "템플릿 " + used.get("code") + " 이(가) 쓰고 있어 지울 수 없습니다.");
+        if (used != null) throw new ApiException(HttpStatus.CONFLICT, "IN_USE", "템플릿 " + used.get("code") + " 이(가) 사용하고 있어 삭제할 수 없습니다.");
         for (Map<String, Object> p : latestPolicies()) {
             if (db.safeJson(p.get("content")) instanceof Map<?, ?> c && code.equals(c.get("cond_set"))) {
-                throw new ApiException(HttpStatus.CONFLICT, "IN_USE", "가격정책(" + p.get("solution") + ")이 쓰고 있어 지울 수 없습니다.");
+                throw new ApiException(HttpStatus.CONFLICT, "IN_USE", "가격정책(" + p.get("solution") + ")이 사용하고 있어 삭제할 수 없습니다.");
             }
         }
         if (db.update("DELETE FROM sq_condition_sets WHERE code = ?", code) == 0) throw ApiException.notFound();

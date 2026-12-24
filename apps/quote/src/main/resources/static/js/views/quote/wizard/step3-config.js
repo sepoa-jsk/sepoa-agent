@@ -333,8 +333,8 @@ export function configMissing(state) {
   if (state.type.deployment !== 'SAAS') return [];
   const fee = (state.blocks || []).flatMap((b) => b.items || []).filter((it) => isSvcFeeRow(state, it));
   const out = [];
-  if (!state.type.service && !fee.length) out.push('구성 질문: 서비스를 고르세요');
-  if (!fee.length) out.push('서비스 이용료 행이 없습니다 — 서비스 이용료 블록에 넣으세요');
+  if (!state.type.service && !fee.length) out.push('구성 질문: 서비스를 선택하세요');
+  if (!fee.length) out.push('서비스 이용료 행이 없습니다 — 서비스 이용료 블록에 입력하세요');
   else if (fee.some((it) => !it.band || it.band_qty == null || it.band_qty === '')) out.push('구성 질문: 요금 기준(인원 · 건수)을 입력하세요');
   return out;
 }
@@ -349,7 +349,7 @@ const opsZero = (b) => (b.items || []).find((it) => isMaintOps(it) && !num(it.qt
 export const zeroBlocks = (state) => (state.blocks || []).flatMap((b) => {
   if (b.block_code === 'SOLUTION' && (b.items || []).length && b.items.every((it) => !num(it.qty))) return [`${b.name || '솔루션 견적'}: 수량이 모두 0입니다`];
   if (b.block_code === 'LABOR' && (b.labor || []).length && b.labor.every((l) => !num(l.mm))) return [`${b.name || '시스템 구축 견적'}: 공수가 모두 0입니다`];
-  if (state.type && state.type.deployment === 'SAAS' && customZero(b)) return ['커스터마이징 공수를 입력하세요(쓰지 않으면 구성 질문에서 체크를 푸세요)'];
+  if (state.type && state.type.deployment === 'SAAS' && customZero(b)) return ['커스터마이징 공수를 입력하세요(사용하지 않으면 구성 질문에서 체크를 해제하세요)'];
   if (opsZero(b)) return ['운영유지보수 공수를 입력하세요'];
   return [];
 });
@@ -688,7 +688,7 @@ export async function openPreview(wiz) {
   if (!s.blocks || !s.blocks.length) return toast('템플릿을 불러오거나 3단계(구성)에서 견적 구성을 만든 뒤 미리볼 수 있습니다.', 'err');
   recalcBlocks(s); // 행 금액(amount)을 채운다 — 서버는 보낸 금액을 그대로 합산한다
   const frame = h('iframe', { style: 'width:100%;height:min(80vh, calc(96vh - 150px));border:1px solid #E7EAF0;background:#fff' }); // 72vh → 80vh(2026-12-19 — 견적서가 한눈에 더 보이게). 낮은 화면에서는 아래 버튼 줄이 잘리지 않게 줄인다
-  const info = h('span', { style: 'font-size:12px;color:var(--text-3);margin-right:8px' }, '그리는 중...');
+  const info = h('span', { style: 'font-size:12px;color:var(--text-3);margin-right:8px' }, '불러오는 중...');
   const printBtn = h('button', { class: 'btn', disabled: true, onclick: () => frame.contentWindow.print() }, '인쇄 · PDF 저장');
   const m = openModal({
     title: `견적서 미리보기${s.quoteNo ? ' — ' + s.quoteNo : ''}`,
@@ -721,7 +721,7 @@ export async function renderStep3(root, state, wiz) {
   // 두 가지로 쓴다 — ① 템플릿을 불러와 고치기 ② 직접 작성(블록 · 품목 · 인력을 모두 손으로). 어느 쪽이든 모든 칸을 고칠 수 있다
   if (!state.type.template_code && !state.type.manual) {
     root.appendChild(h('div', { class: 'banner wrn' },
-      h('div', {}, h('b', {}, '1단계(유형 선택)에서 템플릿을 고르거나 [직접 작성] 을 선택하세요.'), ' 1단계의 [견적서 불러오기] 로 기존 견적을 불러와도 됩니다.')));
+      h('div', {}, h('b', {}, '1단계(유형 선택)에서 템플릿을 선택하거나 [직접 작성] 을 선택하세요.'), ' 1단계의 [견적서 불러오기] 로 기존 견적을 불러와도 됩니다.')));
     return;
   }
   let fresh = false; // 이번에 템플릿을 새로 적용했는가 — 그때만 SaaS 금액을 가격정책 기준으로 비운다(저장된 견적은 그대로)
@@ -740,7 +740,7 @@ export async function renderStep3(root, state, wiz) {
   let svcChanged = false; // 1단계에서 서비스를 바꿔 서비스 이용료 행이 다른 서비스가 됐는가 — 그러면 모듈 체크도 새 서비스 기본으로
   if (st0.type.deployment === 'SAAS' && st0.type.service) {
     const n = syncService(st0, st0.type.service, await loadSaasCatalog(solution0));
-    if (n) { wiz.patch({}); toast(`서비스에 맞춰 ${n}개 행을 바꿨습니다.`, 'ok'); svcChanged = true; }
+    if (n) { wiz.patch({}); toast(`서비스에 맞춰 ${n}개 행을 변경했습니다.`, 'ok'); svcChanged = true; }
   }
   const policyItems = st0.type.deployment === 'SAAS' ? await loadPolicyItems(solution0) : {};
   // 온프레미스 유지보수 품목(솔루션 · 운영) — 요율 · M/D 단가. 저장된 견적을 다시 열면 요율을 품목에서 되살린다
@@ -821,7 +821,7 @@ export async function renderStep3(root, state, wiz) {
   };
   if ((fresh || svcChanged) && modules.length && syncModules(st0, svcChanged)) {
     wiz.patch({});
-    if (svcChanged) toast('모듈 체크를 고른 서비스의 기본 포함으로 맞췄습니다.', 'ok');
+    if (svcChanged) toast('모듈 체크를 선택한 서비스의 기본 포함으로 적용했습니다.', 'ok');
   }
   // SaaS — 서비스 이용료 행(구간형 품목)의 모듈 이름은 가격정책 용어(기본의 '서비스 이용료')로 쓴다.
   // 어느 서비스인지는 1단계에서 고르고 세부기능이 말해 준다(2026-10-30 사용자 요청 — 예전 'S2C 서비스 이용료')
@@ -945,7 +945,7 @@ export async function renderStep3(root, state, wiz) {
         onchange: (e) => { obj.mode = e.target.value; wiz.patch({ [key]: obj }); recalc(); } },
         ...MODES.map(([v, l]) => h('option', { value: v, selected: obj.mode === v }, l)));
       const val = numInput(obj.value ?? '', (v) => { obj.value = v === '' ? null : v; wiz.patch({ [key]: obj }); recalc(); },
-        { class: 'ss-input', style: 'width:100%;text-align:right;margin-top:4px', placeholder: '비우면 할인 없음', disabled: ro, 'aria-label': '특별할인 값' });
+        { class: 'ss-input', style: 'width:100%;text-align:right;margin-top:4px', placeholder: '입력하지 않으면 할인 없음', disabled: ro, 'aria-label': '특별할인 값' });
       return [sel, val];
     };
     const dc = s0.discount || { mode: 'TARGET', value: null };
@@ -974,12 +974,12 @@ export async function renderStep3(root, state, wiz) {
     if (svcFeeMissing(s)) items.push('서비스 이용료 금액이 비어 있습니다 — 필수 입력입니다');
     const noPrice = priceMissingRows(s);
     if (noPrice.length) items.push(`수량이 있는 행의 제안단가가 비어 있습니다 ${noPrice.length}건 (${short(noPrice)}) — 필수 입력입니다`);
-    else if (!num(c.onetime) && !num(c.monthly)) items.push('금액이 0원입니다 — 금액을 넣어야 발행할 수 있습니다');
+    else if (!num(c.onetime) && !num(c.monthly)) items.push('금액이 0원입니다 — 금액을 입력해야 발행할 수 있습니다');
     if (!String(s.basic.customer_name || '').trim()) items.push('수신처가 비어 있습니다');
     if (!String(s.basic.purpose || '').trim()) items.push('견적용도가 비어 있습니다');
     const noAmt = rows.filter((r) => !(isModRow(r) && num(r.qty) === 0) && (num(r.qty) === 0 || !num(r.proposed_price)));
     if (noAmt.length) items.push(`금액 없는 행 ${noAmt.length}건 (${short(noAmt.map((r) => r.name || r.item_code || '이름 없음'))})`);
-    if (condsOn(s) && !(s.conds || []).some((x) => x.text && x.text.trim())) items.push('견적조건 문장이 없습니다 — 견적서에 찍히지 않습니다');
+    if (condsOn(s) && !(s.conds || []).some((x) => x.text && x.text.trim())) items.push('견적조건 문장이 없습니다 — 견적서에 출력되지 않습니다');
     for (const e of c.laborErrors || []) items.push('인력투입계획: ' + e);
     let top = null;
     for (const r of rows) {
@@ -1215,7 +1215,7 @@ export async function renderStep3(root, state, wiz) {
       if (!r.band) { bandIn.title = ''; bandIn.style.color = ''; return; }
       const v = bandPrice(variants, r);
       bandIn.title = v ? `${v.label} 구간 — 월 ${won(v.price)}원`
-        : r.band !== 'ORDER' && hasOrderAdd(variants) && (r.band_order == null || r.band_order === '') ? '구성 질문에서 발주 건수를 넣으세요' : '가격정책에 맞는 구간이 없습니다';
+        : r.band !== 'ORDER' && hasOrderAdd(variants) && (r.band_order == null || r.band_order === '') ? '구성 질문에서 발주 건수를 입력하세요' : '가격정책에 맞는 구간이 없습니다';
       bandIn.style.color = v ? '' : 'var(--ss-red, #FF5252)';
       if (!fill) return;
       r.base_price = v ? num(v.price) : null;
@@ -1228,7 +1228,7 @@ export async function renderStep3(root, state, wiz) {
     // S2P 의 발주 건수는 더하는 값이라 기준으로 고르지 않는다(구성 질문에서 넣는다)
     const kinds = Object.keys(BAND_KINDS).filter((k) => variants.some((v) => bandKindOf(v) === k) && !(k === 'ORDER' && hasOrderAdd(variants)));
     // 직접 입력은 없다 — 인원 / 건수만(2026-10-30 사용자 요청). 예전에 저장한 견적(구간 없음)은 '선택' 으로 보이고, 고르면 구간 금액이 들어간다
-    const bandSel = h('select', { class: 'ss-cellinput', style: 'text-align:center;width:72px;flex:none', title: '가격정책 구간으로 금액 채우기' },
+    const bandSel = h('select', { class: 'ss-cellinput', style: 'text-align:center;width:72px;flex:none', title: '가격정책 구간으로 금액 적용' },
       ...(r.band ? [] : [h('option', { value: '', selected: true, disabled: true }, '선택')]),
       ...kinds.map((k) => h('option', { value: k, selected: r.band === k }, BAND_KINDS[k][0])));
     bandSel.addEventListener('change', () => {
@@ -1309,7 +1309,7 @@ export async function renderStep3(root, state, wiz) {
   }
 
   async function pasteInto(b, rows, repaint) {
-    const raw = prompt('엑셀에서 복사한 내용을 붙여 넣으세요.\n형식: 모듈코드[탭]수량 (한 줄에 하나)');
+    const raw = prompt('엑셀에서 복사한 내용을 붙여넣으세요.\n형식: 모듈코드[탭]수량 (한 줄에 하나)');
     if (!raw) return;
     const parsed = raw.split(/\r?\n/).map((l) => l.trim()).filter(Boolean).map((l) => {
       const [code, qty] = l.split(/\t|,|\s{2,}/).map((v) => (v || '').trim());
@@ -1384,7 +1384,7 @@ export async function renderStep3(root, state, wiz) {
         const added = list.map((i) => (s0.type.deployment === 'SAAS' ? withPolicyGroup(itemRow(i)) : itemRow(i)));
         await priceNewRows(b, added);
         rows.push(...added);
-        toast(`${list.length}개 품목을 넣었습니다.`, 'ok');
+        toast(`${list.length}개 품목을 추가했습니다.`, 'ok');
       }
       repaint();
     };
@@ -1396,7 +1396,7 @@ export async function renderStep3(root, state, wiz) {
     // 행 순서 — 체크한 행을 한 칸 위 · 아래로(2026-12-07 사용자 요청). 견적서에 찍히는 순서다. 여러 행을 체크하면 함께 움직인다.
     //   개발인건비는 저장 · 다음 단계로 갈 때 같은 역할 이름끼리 다시 모인다(sortLaborByRole) — 역할 이름이 다른 행끼리의 순서는 그대로 남는다
     const moveRows = (d) => {
-      if (!picked.size) return toast('옮길 행을 선택하세요.', 'err');
+      if (!picked.size) return toast('이동할 행을 선택하세요.', 'err');
       let moved = false;
       if (d < 0) {
         for (let i = 1; i < rows.length; i++) if (picked.has(rows[i]) && !picked.has(rows[i - 1])) { [rows[i - 1], rows[i]] = [rows[i], rows[i - 1]]; moved = true; }
@@ -1409,7 +1409,7 @@ export async function renderStep3(root, state, wiz) {
     };
     const dropBlock = async () => {
       const n = (b.items || []).length + (b.labor || []).length;
-      if (n && !(await confirmModal({ title: '블록 빼기', danger: true, okLabel: '빼기', message: `'${b.name}' 블록과 행 ${n}개를 견적에서 뺍니다.` }))) return;
+      if (n && !(await confirmModal({ title: '블록 삭제', danger: true, okLabel: '삭제', message: `'${b.name}' 블록과 행 ${n}개를 견적에서 삭제합니다.` }))) return;
       const blocks = wiz.get().blocks;
       const i = blocks.indexOf(b); if (i >= 0) blocks.splice(i, 1);
       repaint();
@@ -1451,14 +1451,14 @@ export async function renderStep3(root, state, wiz) {
         const ai = b.block_code === 'SOLUTION' && (b.items || []).some(isAiItem) ? negoPick(await negoRates(), wiz.get(), 'AI') : null;
         if (ai) for (const it of b.items || []) if (isAiItem(it) && num(it.base_price) > 0) it.proposed_price = Math.round(num(it.base_price) * Number(ai.rate));
         repaint();
-        toast(`${b.name} 제안단가를 기준단가의 ${100 - rate}% 로 맞췄습니다.`, 'ok');
+        toast(`${b.name} 제안단가를 기준단가의 ${100 - rate}% 로 적용했습니다.`, 'ok');
       });
     }
     // 묶음 머리 — 접기 · 번호 · 이름 · 위로/아래로(작은 화살표) · 소계 · 버튼(개선안 v2). 소계는 표 끝 대신 머리에
     const closed = collapsed.has(b.block_code);
     const arrow = (d) => `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="${d}"/></svg>`;
     const head = h('div', { class: 'qz-group' },
-      h('button', { class: 'qz-caret' + (closed ? ' is-closed' : ''), title: closed ? '펴기' : '접기', html: arrow('m6 9 6 6 6-6'), 'data-caret': b.block_code,
+      h('button', { class: 'qz-caret' + (closed ? ' is-closed' : ''), title: closed ? '펼치기' : '접기', html: arrow('m6 9 6 6 6-6'), 'data-caret': b.block_code,
         onclick: () => { if (closed) collapsed.delete(b.block_code); else collapsed.add(b.block_code); repaint(); } }),
       h('span', { class: 'qz-group__no' }, String(at + 1)),
       h('span', { class: 'qz-group__name' }, b.name),
@@ -1477,10 +1477,10 @@ export async function renderStep3(root, state, wiz) {
         gbtn('행추가', addRow), noPick ? null : gbtn(isLabor ? '직무 선택' : '품목 선택', pickRows),
         isLabor || noPick ? null : gbtn('엑셀 붙여넣기', () => pasteInto(b, rows, repaint)),
         gbtn('위로', () => moveRows(-1)), gbtn('아래로', () => moveRows(1)),
-        gbtn('행삭제', delRows), gbtn('블록 빼기', dropBlock, 'ss-btn--delete')));
+        gbtn('행삭제', delRows), gbtn('블록 삭제', dropBlock, 'ss-btn--delete')));
 
-    const emptyText = isLabor ? '[직무 선택] 으로 노임단가 직무를 넣거나 [행추가] 로 직접 입력하세요.'
-      : noPick ? '[행추가] 로 행을 넣고 모듈 칸에서 고르세요.' : '[품목 선택] 으로 가격정책 품목을 넣거나 [행추가] 로 직접 입력하세요.';
+    const emptyText = isLabor ? '[직무 선택] 으로 노임단가 직무를 추가하거나 [행추가] 로 직접 입력하세요.'
+      : noPick ? '[행추가] 로 행을 추가하고 모듈 칸에서 선택하세요.' : '[품목 선택] 으로 가격정책 품목을 추가하거나 [행추가] 로 직접 입력하세요.';
     if (shared) {
       const trs = [h('tr', { class: 'qz-grouprow', id: 'blk-' + b.block_code }, h('td', { colspan: cols.length, class: 'qz-grouptd' }, head))];
       if (!closed) {
@@ -1565,8 +1565,8 @@ export async function renderStep3(root, state, wiz) {
     ...ONSITES.map(([k, l]) => h('option', { value: k, selected: k === (wiz.get().basic.onsite || 'ONSITE') }, l))) : null;
     return h('div', { class: 'qz-cardhead' },
       // 필수 — 블록 · 품목이 없거나 금액이 0원이면 발행할 수 없다(5단계 발행 전 확인)
-      h('span', { class: 'qz-cardhead__title', style: 'white-space:nowrap', title: '블록과 품목을 넣어야 발행할 수 있습니다' }, '견적 품목', h('span', { class: 'req-mark' }, '*')),
-      blocks.length ? null : h('span', { class: 'ss-detailbar__note' }, '견적서에 넣을 블록(셋업비용 · 솔루션 견적 · 서비스 이용료 · 개발인건비 등)을 먼저 추가하세요.'),
+      h('span', { class: 'qz-cardhead__title', style: 'white-space:nowrap', title: '블록과 품목을 추가해야 발행할 수 있습니다' }, '견적 품목', h('span', { class: 'req-mark' }, '*')),
+      blocks.length ? null : h('span', { class: 'ss-detailbar__note' }, '견적서에 포함할 블록(셋업비용 · 솔루션 견적 · 서비스 이용료 · 개발인건비 등)을 먼저 추가하세요.'),
       h('div', { class: 'ss-detailbar__spacer' }), onsiteSel, sel, btn);
   }
 
@@ -1604,7 +1604,7 @@ export async function renderStep3(root, state, wiz) {
         const pct = Math.round(Number(lr.rate) * 1000) / 10;
         for (const c of wiz.get().conds || []) c.text = String(c.text || '').replace(/(노임\s?단가\s?기준(?:의)?\s?)\d+(?:\.\d+)?%/, `$1${pct}%`);
       }
-      if (done.length) { repaintLeft(); toast('기준단가 적용율을 넣었습니다 — ' + done.join(', '), 'ok'); }
+      if (done.length) { repaintLeft(); toast('기준단가 적용율을 입력했습니다 — ' + done.join(', '), 'ok'); }
       if (miss.length) toast(`마스터 > 기준단가 적용율에 ${(ONSITES.find(([k]) => k === onsite) || [, onsite])[1]} 값이 없어 적용율을 그대로 두었습니다 (${miss.join(', ')})`, 'err');
     });
   }
@@ -1640,7 +1640,7 @@ export async function renderStep3(root, state, wiz) {
       }
       if (n && modules.length) syncModules(wiz.get(), true); // 모듈도 새 서비스의 기본 포함으로(SEAL → SEAL2CONTRACT 면 Contract 추가)
       repaintLeft();
-      if (n) toast(`서비스에 맞춰 ${n}개 행을 바꿨습니다.`, 'ok');
+      if (n) toast(`서비스에 맞춰 ${n}개 행을 변경했습니다.`, 'ok');
     } }, ...(svcCode ? [] : [h('option', { value: '', selected: true, disabled: true }, '선택')]),
     ...catalog.services.map((x) => h('option', { value: x.code, selected: x.code === svcCode }, `${x.label} — ${x.item.spec || ''}`))));
 
@@ -1740,7 +1740,7 @@ export async function renderStep3(root, state, wiz) {
       } else if (infraItem) {
         // 서비스 이용료 행이 있는 블록(없으면 첫 월정액 블록)에 넣는다 — 금액은 비움(셋업비용 밖 규칙)
         const blk = (bandHit && bandHit.b) || (wiz.get().blocks || []).find((b) => b.recurring);
-        if (!blk) { toast('월정액 블록(서비스 이용료)을 먼저 넣으세요.', 'err'); return repaintLeft(); }
+        if (!blk) { toast('월정액 블록(서비스 이용료)을 먼저 추가하세요.', 'err'); return repaintLeft(); }
         blk.items = blk.items || [];
         const row = withPolicyGroup(itemRow(infraItem));
         const price = policyPrice(policyItems, row, svc && svc.code);
@@ -1758,7 +1758,7 @@ export async function renderStep3(root, state, wiz) {
         for (const { b, r } of biaHits) { const i = b.items.indexOf(r); if (i >= 0) b.items.splice(i, 1); }
       } else if (biaItem) {
         const blk = (bandHit && bandHit.b) || (wiz.get().blocks || []).find((b) => b.recurring);
-        if (!blk) { toast('월정액 블록(서비스 이용료)을 먼저 넣으세요.', 'err'); return repaintLeft(); }
+        if (!blk) { toast('월정액 블록(서비스 이용료)을 먼저 추가하세요.', 'err'); return repaintLeft(); }
         blk.items = blk.items || [];
         const row = withPolicyGroup(itemRow(biaItem));
         const price = policyPrice(policyItems, row, svc && svc.code);
@@ -1776,7 +1776,7 @@ export async function renderStep3(root, state, wiz) {
         for (const { b, r } of custHits) { const i = b.items.indexOf(r); if (i >= 0) b.items.splice(i, 1); }
       } else if (custItem) {
         const blk = (wiz.get().blocks || []).find((b) => b.block_code === 'SETUP') || (wiz.get().blocks || []).find((b) => !b.recurring && b.block_code !== 'LABOR');
-        if (!blk) { toast('셋업비용 블록을 먼저 넣으세요.', 'err'); return repaintLeft(); }
+        if (!blk) { toast('셋업비용 블록을 먼저 추가하세요.', 'err'); return repaintLeft(); }
         blk.items = blk.items || [];
         blk.items.push(withPolicyGroup(itemRow(custItem)));
       }
@@ -1805,7 +1805,7 @@ export async function renderStep3(root, state, wiz) {
           ifHit.r.qty = num(ifHit.r.qty) || 1; // 이미 넣은 수량은 둔다
         } else {
           const blk = (wiz.get().blocks || []).find((x) => x.block_code === 'SETUP') || (wiz.get().blocks || []).find((x) => !x.recurring && x.block_code !== 'LABOR');
-          if (!blk) { toast('셋업비용 블록을 먼저 넣으세요.', 'err'); return repaintLeft(); }
+          if (!blk) { toast('셋업비용 블록을 먼저 추가하세요.', 'err'); return repaintLeft(); }
           blk.items = blk.items || [];
           blk.items.push({ ...withPolicyGroup(itemRow(ifItem)), spec, qty: 1 });
         }
@@ -1826,7 +1826,7 @@ export async function renderStep3(root, state, wiz) {
 
     return h('div', { class: 'qz-card' },
       h('div', { class: 'qz-cardhead' }, h('span', { class: 'qz-cardhead__title' }, '구성 질문'),
-        h('span', { class: 'ss-detailbar__note' }, '답하면 아래 품목이 바뀝니다. 표에서 직접 고친 값은 그대로 둡니다.')),
+        h('span', { class: 'ss-detailbar__note' }, '입력값에 따라 아래 품목이 변경됩니다. 표에서 직접 수정한 값은 유지됩니다.')),
       h('div', { class: 'qz-q' },
         field('서비스', true, need(svcSel, !svcCode)),
         // 전자구매는 요금 기준을 여기서 '소싱' · '발주' 로 나눠 넣는다(2026-12-20 사용자 요청 — 아래 서비스 이용료 행의 입력 칸은 없앴다).
@@ -1973,9 +1973,9 @@ export async function renderStep3(root, state, wiz) {
     const conds = (wiz.get().conds || []).filter((c) => c.text && c.text.trim());
     return h('div', { class: 'qz-card' },
       h('div', { class: 'qz-cardhead', style: 'border-bottom:0' }, h('span', { class: 'qz-cardhead__title' }, '견적서 문구'),
-        h('span', { class: 'ss-detailbar__note' }, '누르면 펼쳐서 고칩니다')),
-      payNo ? row('PAY', payNo, '결제 방안', `${wiz.get().type.deployment === 'SAAS' ? '도입비용' : '셋업비용'} 계약체결 ${r}% / 구축완료 ${100 - r}%${Array.isArray(pp.rows) && pp.rows.length ? ' · 직접 고친 문구' : ''}`, () => payPlanCard(payNo, true)) : null,
-      condNo ? row('CONDS', condNo, '견적조건', conds.length ? `${conds.length}문장 — ${conds[0].text}` : '문장 없음 — 견적서에 찍히지 않습니다', () => condCard(condNo, true)) : null);
+        h('span', { class: 'ss-detailbar__note' }, '클릭하여 펼친 후 수정합니다')),
+      payNo ? row('PAY', payNo, '결제 방안', `${wiz.get().type.deployment === 'SAAS' ? '도입비용' : '셋업비용'} 계약체결 ${r}% / 구축완료 ${100 - r}%${Array.isArray(pp.rows) && pp.rows.length ? ' · 직접 수정한 문구' : ''}`, () => payPlanCard(payNo, true)) : null,
+      condNo ? row('CONDS', condNo, '견적조건', conds.length ? `${conds.length}문장 — ${conds[0].text}` : '문장 없음 — 견적서에 출력되지 않습니다', () => condCard(condNo, true)) : null);
   }
 
   // 견적조건 — 템플릿 조건셋으로 채워지고, 여기서 문구를 고치거나 줄을 더한다.
@@ -1998,7 +1998,7 @@ export async function renderStep3(root, state, wiz) {
     };
     conds.forEach((c) => list.appendChild(rowOf(c)));
     // 문구가 비어 있으면 견적서에 견적조건 칸이 찍히지 않는다
-    const empty = h('div', { class: 'ss-detailbar__note' }, '견적조건 문구가 없습니다. [행추가] 로 넣으세요. 비워 두면 견적서에 찍히지 않습니다.');
+    const empty = h('div', { class: 'ss-detailbar__note' }, '견적조건 문구가 없습니다. [행추가] 로 입력하세요. 입력하지 않으면 견적서에 출력되지 않습니다.');
     if (!conds.length) list.appendChild(empty);
     const add = h('button', { class: 'ss-btn ss-btn--gridrow' }, '행추가');
     add.addEventListener('click', () => {
@@ -2012,15 +2012,15 @@ export async function renderStep3(root, state, wiz) {
       const open = openDocs.has('CONDS');
       const filled = conds.filter((c) => c.text && c.text.trim());
       const head = h('div', { class: 'qz-group', style: 'border-top:2px solid var(--ss-bd)' },
-        h('button', { class: 'qz-caret' + (open ? '' : ' is-closed'), title: open ? '접기' : '펴기',
+        h('button', { class: 'qz-caret' + (open ? '' : ' is-closed'), title: open ? '접기' : '펼치기',
           html: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="m6 9 6 6 6-6"/></svg>',
           onclick: () => { if (open) openDocs.delete('CONDS'); else openDocs.add('CONDS'); repaintLeft(); } }),
         h('span', { class: 'qz-group__no' }, String(no)), h('span', { class: 'qz-group__name' }, '견적조건'),
         h('span', { class: 'ss-detailbar__note', style: 'margin-left:8px;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap' },
-          open ? '견적서 하단에 그대로 인쇄됩니다' : filled.length ? `${filled.length}문장 — ${filled[0].text}` : '문장 없음 — 견적서에 찍히지 않습니다'),
+          open ? '견적서 하단에 그대로 인쇄됩니다' : filled.length ? `${filled.length}문장 — ${filled[0].text}` : '문장 없음 — 견적서에 출력되지 않습니다'),
         h('span', { class: 'qz-group__tools' }, add,
           // 빼도 문장은 남겨 둔다 — 블록 추가에서 다시 넣으면 그대로 돌아온다
-          h('button', { class: 'ss-btn ss-btn--delete', onclick: () => { wiz.patch({ conds_on: false }); repaintLeft(); } }, '블록 빼기')));
+          h('button', { class: 'ss-btn ss-btn--delete', onclick: () => { wiz.patch({ conds_on: false }); repaintLeft(); } }, '블록 삭제')));
       return h('div', { class: 'qz-block', id: 'blk-CONDS', style: 'scroll-margin-top:12px' }, head,
         open ? h('div', { style: 'padding:8px 12px 12px' }, list) : null);
     }
@@ -2030,7 +2030,7 @@ export async function renderStep3(root, state, wiz) {
         h('span', { class: 'ss-detailbar__note' }, '견적서 하단에 그대로 인쇄됩니다'),
         h('div', { class: 'ss-detailbar__spacer' }), add,
         // 빼도 문장은 남겨 둔다 — 블록 추가에서 다시 넣으면 그대로 돌아온다
-        h('button', { class: 'ss-btn ss-btn--gridrow', onclick: () => { wiz.patch({ conds_on: false }); repaintLeft(); } }, '블록 빼기')),
+        h('button', { class: 'ss-btn ss-btn--gridrow', onclick: () => { wiz.patch({ conds_on: false }); repaintLeft(); } }, '블록 삭제')),
       h('div', { style: 'margin-top:8px' }, list));
   }
 
@@ -2066,10 +2066,10 @@ export async function renderStep3(root, state, wiz) {
     const ratio = numInput(pp.ratio ?? 50, () => {}, { class: 'ss-input', style: 'width:70px;text-align:right',
       onchange: (e) => {
         const v = Number(e.target.value);
-        if (!(v > 0 && v <= 100)) { e.target.value = payState().ratio ?? 50; return toast('비율은 1~100 사이로 넣으세요.', 'err'); }
+        if (!(v > 0 && v <= 100)) { e.target.value = payState().ratio ?? 50; return toast('비율은 1~100 사이로 입력하세요.', 'err'); }
         setPay({ ratio: v, rows: null }); // 비율로 기본 문구를 다시 만든다
         repaintLeft();
-        toast(`계약체결 ${v}% / 구축완료 ${100 - v}% 로 다시 만들었습니다.`, 'ok');
+        toast(`계약체결 ${v}% / 구축완료 ${100 - v}% 로 다시 생성했습니다.`, 'ok');
       } });
     const tools = [
         gbtn('행추가', () => { const rows = materialize(); rows.push(['', '', '', '']); setPay({ rows }); repaintLeft(); }),
@@ -2078,16 +2078,16 @@ export async function renderStep3(root, state, wiz) {
           const rows = materialize().filter((_, i) => !picked.has(i));
           setPay({ rows }); repaintLeft();
         }),
-        gbtn('기본값으로', () => { setPay({ rows: null }); repaintLeft(); toast('금액과 비율로 기본 문구를 다시 만들었습니다.', 'ok'); }),
+        gbtn('기본값으로', () => { setPay({ rows: null }); repaintLeft(); toast('금액과 비율로 기본 문구를 다시 생성했습니다.', 'ok'); }),
         // 빼면 견적서에서 결제 방안 표가 빠진다. 다시 넣을 때는 맨 위 [블록 추가] 에서 '결제 방안'
-        h('button', { class: 'ss-btn ss-btn--delete', onclick: () => { setPay({ enabled: false }); repaintLeft(); toast('결제 방안을 뺐습니다. 맨 위 [블록 추가] 에서 다시 넣을 수 있습니다.', 'ok'); } }, '블록 빼기'),
+        h('button', { class: 'ss-btn ss-btn--delete', onclick: () => { setPay({ enabled: false }); repaintLeft(); toast('결제 방안을 삭제했습니다. 맨 위 [블록 추가] 에서 다시 추가할 수 있습니다.', 'ok'); } }, '블록 삭제'),
     ];
     const ratioLabel = h('label', { style: 'display:flex;align-items:center;gap:6px;font-size:12.5px;margin-left:' + (embedded ? '4px' : '12px') }, '계약체결 시', ratio, '%');
     // group — 견적 품목 카드 안의 묶음(2026-11-02 사용자 요청 "결제방안도 견적 품목으로"). 머리 줄은 다른 블록과 같은 모양
     if (embedded === 'group') {
       const closed = collapsed.has('PAY');
       const head = h('div', { class: 'qz-group', style: 'border-top:2px solid var(--ss-bd)' },
-        h('button', { class: 'qz-caret' + (closed ? ' is-closed' : ''), title: closed ? '펴기' : '접기',
+        h('button', { class: 'qz-caret' + (closed ? ' is-closed' : ''), title: closed ? '펼치기' : '접기',
           html: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="m6 9 6 6 6-6"/></svg>',
           onclick: () => { if (closed) collapsed.delete('PAY'); else collapsed.add('PAY'); repaintLeft(); } }),
         h('span', { class: 'qz-group__no' }, String(no)), h('span', { class: 'qz-group__name' }, '결제 방안'), ratioLabel,
@@ -2128,8 +2128,8 @@ export async function renderStep3(root, state, wiz) {
   function paintPayNote() {
     if (!els.payNote) return;
     els.payNote.textContent = Array.isArray(payState().rows) && payState().rows.length
-      ? '직접 고친 내용입니다 — 금액이 바뀌어도 그대로 둡니다. [기본값으로] 를 누르면 지금 금액 · 비율로 다시 만듭니다.'
-      : '기본 문구입니다 — 금액 · 비율을 따라 바뀝니다. 칸을 고치면 그 뒤로는 고친 내용을 씁니다.';
+      ? '직접 수정한 내용입니다 — 금액이 변경되어도 유지됩니다. [기본값으로] 를 클릭하면 현재 금액 · 비율로 다시 생성합니다.'
+      : '기본 문구입니다 — 금액 · 비율을 따라 변경됩니다. 칸을 수정하면 그 뒤로는 수정한 내용을 사용합니다.';
   }
 
   function paintPayPlan(c) {

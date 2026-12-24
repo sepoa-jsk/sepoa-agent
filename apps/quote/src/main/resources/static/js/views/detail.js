@@ -47,7 +47,7 @@ export async function renderDetail(root, id) {
       : isBlock ? {} : { disabled: true, title: '구 견적(섹션형)은 복사할 수 없습니다' }),
     btn('견적서 보기', onView, isImported ? { disabled: true, title: '아래 원본 견적서 미리보기를 보세요' }
       : isBlock ? {} : { disabled: true, title: '구 견적(섹션형)은 지원하지 않습니다' }),
-    isImported && isAdmin ? btn(isBlock ? '구성 다시 변환' : '구성 변환', onConvert, { title: '원본 견적서의 표를 AI 가 읽어 블록 · 품목으로 옮깁니다' }) : null,
+    isImported && isAdmin ? btn(isBlock ? '구성 다시 변환' : '구성 변환', onConvert, { title: '원본 견적서의 표를 AI 가 읽어 블록 · 품목으로 변환합니다' }) : null,
     sealBtn,
     h('button', { class: 'ss-btn ss-btn--delete', onclick: onDelete }, '삭제'))));
 
@@ -138,9 +138,9 @@ export async function renderDetail(root, id) {
     form.appendChild(h('fieldset', { class: 'ss-section' }, h('legend', {}, '가져온 견적'),
       h('div', { style: 'padding-top:8px;font-size:13px;line-height:1.8;color:var(--ss-ink-2)' },
         h('div', {}, isBlock ? `구성 변환: ${tag('구성 변환') || '변환함'}`
-          : '인장시스템의 날인 완료 견적서만 있는 견적입니다. 견적 구성은 아직 옮기지 않았습니다.'),
+          : '인장시스템의 날인 완료 견적서만 있는 견적입니다. 견적 구성은 아직 변환하지 않았습니다.'),
         ...warns.map((w) => h('div', { style: 'color:var(--ss-danger, #DE350B)' }, '확인 필요 — ' + w)),
-        isBlock ? h('div', { style: 'color:var(--ss-ink-3)' }, '견적 구성은 AI 가 원본 견적서에서 읽은 값입니다. 아래 원본 미리보기와 견주어 확인하세요.') : null)));
+        isBlock ? h('div', { style: 'color:var(--ss-ink-3)' }, '견적 구성은 AI 가 원본 견적서에서 읽은 값입니다. 아래 원본 미리보기와 비교하여 확인하세요.') : null)));
   }
 
   const conds = (Array.isArray(quote.conditions) ? quote.conditions : []).map((c) => (typeof c === 'string' ? c : c.text)).filter(Boolean);
@@ -229,7 +229,7 @@ export async function renderDetail(root, id) {
   async function onConvert(e) {
     const b = e.currentTarget;
     if (isBlock) {
-      const ok = await confirmModal({ title: '구성 다시 변환', message: '지금의 견적 구성을 지우고 원본 견적서에서 다시 읽습니다. 계속할까요?', okLabel: '다시 변환', danger: true });
+      const ok = await confirmModal({ title: '구성 다시 변환', message: '현재 견적 구성을 삭제하고 원본 견적서에서 다시 읽습니다. 계속할까요?', okLabel: '다시 변환', danger: true });
       if (!ok) return;
     }
     const old = b.textContent;

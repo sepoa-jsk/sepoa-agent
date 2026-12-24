@@ -68,7 +68,7 @@ public class QuoteFileController {
         if (!"ATTACH".equals(k) && !hasKind()) {
             throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "DB_NOT_READY", "DB 변경(V18 — 파일 구분 칸)이 아직 적용되지 않았습니다.");
         }
-        if (file == null || file.isEmpty()) throw new ApiException(HttpStatus.BAD_REQUEST, "NO_FILE", "올릴 파일을 고르세요.");
+        if (file == null || file.isEmpty()) throw new ApiException(HttpStatus.BAD_REQUEST, "NO_FILE", "등록할 파일을 선택하세요.");
         if (file.getSize() > MAX_BYTES) throw new ApiException(HttpStatus.BAD_REQUEST, "TOO_LARGE", "파일은 20MB 까지 올릴 수 있습니다.");
         if (db.first("SELECT id FROM sq_quotes WHERE id = ?", id) == null) throw ApiException.notFound();
         String name = file.getOriginalFilename() == null || file.getOriginalFilename().isBlank() ? "file" : file.getOriginalFilename();

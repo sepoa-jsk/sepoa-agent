@@ -92,9 +92,9 @@ export async function renderConditions(root) {
     // 쓰는 곳 — 여기서 고치면 아래 템플릿 · 가격정책으로 시작하는 새 견적에 바로 들어간다(이미 저장된 견적은 그대로)
     const uses = [...cur.templates.map((t) => `템플릿 ${t}`), ...cur.policies.map((p) => `가격정책 ${p}`)];
     pane.appendChild(h('div', { class: 'ss-detailbar', style: 'margin-top:12px' },
-      h('span', { style: 'font-size:12.5px;color:var(--ss-ink-2)' }, h('b', {}, '쓰는 곳  '), uses.length ? uses.join(' · ') : '없음'),
+      h('span', { style: 'font-size:12.5px;color:var(--ss-ink-2)' }, h('b', {}, '사용처  '), uses.length ? uses.join(' · ') : '없음'),
       h('div', { class: 'ss-detailbar__spacer' }),
-      h('span', { class: 'ss-detailbar__note' }, '고친 문장은 이 세트를 쓰는 템플릿 · 가격정책으로 새로 시작하는 견적부터 들어갑니다. 이미 저장된 견적은 바뀌지 않습니다.')));
+      h('span', { class: 'ss-detailbar__note' }, '수정한 문장은 이 세트를 사용하는 템플릿 · 가격정책으로 새로 시작하는 견적부터 적용됩니다. 이미 저장된 견적은 변경되지 않습니다.')));
 
     const tbody = h('tbody');
     cur.lines.forEach((r, i) => {
@@ -107,11 +107,11 @@ export async function renderConditions(root) {
         h('td', { style: 'text-align:center' }, String(i + 1)),
         h('td', { class: 'ss-cell--input' }, ta)));
     });
-    if (!cur.lines.length) tbody.appendChild(h('tr', {}, h('td', { colspan: 3, class: 'ss-cell--empty' }, '문장이 없습니다. 행추가로 넣으세요.')));
+    if (!cur.lines.length) tbody.appendChild(h('tr', {}, h('td', { colspan: 3, class: 'ss-cell--empty' }, '문장이 없습니다. 행추가로 등록하세요.')));
     const gbtn = (label, onclick) => h('button', { class: 'ss-btn ss-btn--gridrow', onclick }, label);
     pane.appendChild(h('div', { class: 'ss-detailbar', style: 'margin-top:12px' },
       h('span', { style: 'font-size:14px;font-weight:600;color:var(--ss-ink-1)' }, '▣ 문장'),
-      h('span', { class: 'ss-detailbar__note' }, '한 줄에 한 조건. 견적서에는 \'-. \' 로 시작하는 문장으로 나옵니다.'),
+      h('span', { class: 'ss-detailbar__note' }, '한 줄에 한 조건. 견적서에는 \'-. \' 로 시작하는 문장으로 표시됩니다.'),
       h('div', { class: 'ss-detailbar__spacer' }),
       gbtn('▲ 위로', () => move(-1)), gbtn('▼ 아래로', () => move(1)),
       gbtn('행추가', () => { cur.lines.push({ text: '', checked: false }); paint(); pane.querySelector('tbody tr:last-child textarea')?.focus(); }),
@@ -130,7 +130,7 @@ export async function renderConditions(root) {
   function move(d) {
     const list = cur.lines;
     const picked = list.filter((r) => r.checked);
-    if (!picked.length) return toast('옮길 행을 선택하세요.', 'err');
+    if (!picked.length) return toast('이동할 행을 선택하세요.', 'err');
     const idx = picked.map((r) => list.indexOf(r));
     if (d < 0 ? idx[0] === 0 : idx[idx.length - 1] === list.length - 1) return;
     for (const i of d < 0 ? idx : [...idx].reverse()) [list[i], list[i + d]] = [list[i + d], list[i]];
@@ -138,7 +138,7 @@ export async function renderConditions(root) {
   }
 
   function copyCurrent() {
-    if (!cur || cur.isNew) return toast('복사할 세트를 왼쪽에서 고르세요.', 'err');
+    if (!cur || cur.isNew) return toast('복사할 세트를 왼쪽에서 선택하세요.', 'err');
     cur = { code: `${cur.code}_COPY`.slice(0, 30), name: `${cur.name} (복사)`, isNew: true,
       lines: cur.lines.map((l) => ({ text: l.text, checked: false })), templates: [], policies: [] };
     baseline = '';
@@ -147,8 +147,8 @@ export async function renderConditions(root) {
   }
 
   async function save() {
-    if (!/^[A-Z0-9_]{1,30}$/.test(cur.code)) return toast('코드는 영문 대문자 · 숫자 · _ 로 30자까지 넣으세요.', 'err');
-    if (!cur.name.trim()) return toast('이름을 넣으세요.', 'err');
+    if (!/^[A-Z0-9_]{1,30}$/.test(cur.code)) return toast('코드는 영문 대문자 · 숫자 · _ 로 30자까지 입력하세요.', 'err');
+    if (!cur.name.trim()) return toast('이름을 입력하세요.', 'err');
     if (cur.isNew && sets.some((s) => s.code === cur.code)) return toast(`이미 있는 코드입니다: ${cur.code}`, 'err');
     if (!cur.isNew && snap() === baseline) return toast('변경된 내용이 없습니다.', 'ok');
     try {
@@ -161,8 +161,8 @@ export async function renderConditions(root) {
   }
 
   async function remove() {
-    if (cur.templates.length || cur.policies.length) return toast('쓰는 곳이 있어 지울 수 없습니다. 템플릿 · 가격정책에서 다른 세트로 바꾼 뒤 지우세요.', 'err');
-    if (!(await confirmModal({ title: '문구 세트 삭제', message: `${cur.code} (${cur.name}) 세트와 문장을 지웁니다.`, okLabel: '삭제', danger: true }))) return;
+    if (cur.templates.length || cur.policies.length) return toast('사용처가 있어 삭제할 수 없습니다. 템플릿 · 가격정책에서 다른 세트로 변경한 뒤 삭제하세요.', 'err');
+    if (!(await confirmModal({ title: '문구 세트 삭제', message: `${cur.code} (${cur.name}) 세트와 문장을 삭제합니다.`, okLabel: '삭제', danger: true }))) return;
     try {
       await api.deleteConditionSet(cur.code);
       toast('삭제되었습니다.', 'ok');

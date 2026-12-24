@@ -87,7 +87,7 @@ export async function renderRoles(root) {
       h('span', { style: 'font-size:14px;font-weight:600;color:var(--ss-ink-1)' }, '▣ 메뉴 권한'),
       h('span', { style: 'font-size:12.5px;color:var(--ss-ink-2);margin-left:12px' }, `이 역할의 사용자 ${cur.user_count}명`),
       h('div', { class: 'ss-detailbar__spacer' }),
-      h('span', { class: 'ss-detailbar__note' }, '조회가 없는 메뉴는 이 역할의 사용자에게 보이지 않습니다. 등록 · 수정 · 삭제는 기록만 하고, 기준정보 저장은 지금처럼 관리자만 됩니다. 시스템관리 메뉴는 관리자 전용입니다.')));
+      h('span', { class: 'ss-detailbar__note' }, '조회가 없는 메뉴는 이 역할의 사용자에게 표시되지 않습니다. 등록 · 수정 · 삭제는 기록만 하고, 기준정보 저장은 현재처럼 관리자만 됩니다. 시스템관리 메뉴는 관리자 전용입니다.')));
 
     const tbody = h('tbody');
     let group = '';
@@ -117,9 +117,9 @@ export async function renderRoles(root) {
   }
 
   async function save() {
-    if (!/^[A-Z0-9_]{1,30}$/.test(cur.code)) return toast('코드는 영문 대문자 · 숫자 · _ 로 넣으세요.', 'err');
-    if (cur.code === 'ADMIN') return toast('ADMIN 은 쓸 수 없습니다. 관리자는 사용자 화면의 관리자 여부로 정합니다.', 'err');
-    if (!String(cur.name).trim()) return toast('역할명을 넣으세요.', 'err');
+    if (!/^[A-Z0-9_]{1,30}$/.test(cur.code)) return toast('코드는 영문 대문자 · 숫자 · _ 로 입력하세요.', 'err');
+    if (cur.code === 'ADMIN') return toast('ADMIN 은 사용할 수 없습니다. 관리자는 사용자 화면의 관리자 여부로 정합니다.', 'err');
+    if (!String(cur.name).trim()) return toast('역할명을 입력하세요.', 'err');
     if (cur.isNew && roles.some((r) => r.code === cur.code)) return toast(`이미 있는 코드입니다: ${cur.code}`, 'err');
     if (!cur.isNew && snap() === baseline) return toast('변경된 내용이 없습니다.', 'ok');
     try {
@@ -131,8 +131,8 @@ export async function renderRoles(root) {
   }
 
   async function remove() {
-    if (cur.user_count) return toast('이 역할을 가진 사용자가 있어 지울 수 없습니다. 사용자 화면에서 역할을 먼저 바꾸세요.', 'err');
-    if (!(await confirmModal({ title: '역할 삭제', message: `${cur.code} (${cur.name}) 역할과 메뉴 권한을 지웁니다.`, okLabel: '삭제', danger: true }))) return;
+    if (cur.user_count) return toast('이 역할을 가진 사용자가 있어 삭제할 수 없습니다. 사용자 화면에서 역할을 먼저 변경하세요.', 'err');
+    if (!(await confirmModal({ title: '역할 삭제', message: `${cur.code} (${cur.name}) 역할과 메뉴 권한을 삭제합니다.`, okLabel: '삭제', danger: true }))) return;
     try {
       await api.deleteRole(cur.code);
       toast('삭제되었습니다.', 'ok');
